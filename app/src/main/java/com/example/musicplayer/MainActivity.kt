@@ -1241,7 +1241,8 @@ private fun SongRow(
                 onClick = onToggleFavorite,
                 buttonSize = 40.dp,
                 iconSize = 28.dp,
-                iconTint = if (isFavorite) Color.Red else Color.White
+                iconTint = if (isFavorite) Color.Red else Color.White,
+                containerColor = Color.Transparent
             )
         }
     }
@@ -1308,7 +1309,8 @@ private fun ActionIconButton(
     buttonSize: Dp = 40.dp,
     iconSize: Dp = 24.dp,
     iconTint: Color? = null,
-    pressedDrawableRes: Int? = null
+    pressedDrawableRes: Int? = null,
+    containerColor: Color? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -1321,7 +1323,12 @@ private fun ActionIconButton(
         },
         modifier = modifier.size(buttonSize),
         contentPadding = PaddingValues(0.dp),
-        interactionSource = interactionSource
+        interactionSource = interactionSource,
+        colors = if (containerColor != null) {
+            ButtonDefaults.buttonColors(containerColor = containerColor)
+        } else {
+            ButtonDefaults.buttonColors()
+        }
     ) {
         Image(
             painter = painterResource(iconRes),
