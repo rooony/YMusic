@@ -359,7 +359,14 @@ fun YMusicScreen(
                     ActionIconButton(
                         drawableRes = R.drawable.icon_settings,
                         contentDescription = if (language == LanguageManager.LANG_ZH) "设置" else "Settings",
-                        onClick = { showSettings = !showSettings },
+                        onClick = {
+                            showSettings = !showSettings
+                            // Scroll the list back to the very top so the settings
+                            // panel is visible when it is opened.
+                            if (showSettings) {
+                                scope.launch { listState.animateScrollToItem(0) }
+                            }
+                        },
                         iconSize = 24.dp,
                         iconTint = Color.White
                     )
