@@ -671,6 +671,11 @@ fun YMusicScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Album art of the currently playing song.
+                        currentSong?.let { song ->
+                            SongAlbumArt(song = song, size = 48.dp, logoAsPlaceholder = true)
+                            Spacer(modifier = Modifier.width(12.dp))
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = currentSong?.title
@@ -1257,7 +1262,11 @@ private fun SongRow(
 }
 
 @Composable
-private fun SongAlbumArt(song: Song, size: Dp = 48.dp) {
+private fun SongAlbumArt(
+    song: Song,
+    size: Dp = 48.dp,
+    logoAsPlaceholder: Boolean = false
+) {
     val context = LocalContext.current
     val targetSizePx = with(LocalDensity.current) { size.roundToPx() }
     val artwork by produceState<Bitmap?>(
@@ -1281,6 +1290,14 @@ private fun SongAlbumArt(song: Song, size: Dp = 48.dp) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = song.album,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (logoAsPlaceholder) {
+            // App logo as the default image when the song has no artwork.
+            Image(
+                painter = painterResource(R.drawable.logo_new_11),
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
