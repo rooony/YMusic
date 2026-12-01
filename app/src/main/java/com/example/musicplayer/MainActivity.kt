@@ -1188,13 +1188,14 @@ private fun SongRow(
                 color = if (isPlaying) playingHighlight else Color.Transparent,
                 shape = RoundedCornerShape(8.dp)
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
+                .padding(start = 8.dp)
                 .clickable { onSongClick() },
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1247,8 +1248,8 @@ private fun SongRow(
                 },
                 onClick = onToggleFavorite,
                 buttonSize = 40.dp,
-                iconSize = 28.dp,
-                iconTint = if (isFavorite) Color.Red else Color.White,
+                iconSize = 40.dp,
+                iconTint = if (isFavorite) Color.Red else (if (isDark) Color.Red else Color.Red),
                 containerColor = Color.Transparent
             )
         }
