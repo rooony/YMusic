@@ -385,7 +385,7 @@ fun YMusicScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Y³Music by R_Y\r\n\r\nPower by Android & Github & Deepseek",
+                                text = "Y³Music by R_Y\r\n\r\nPower by Android & Github & AI coding",
                                 modifier = Modifier.fillMaxWidth(),
                                 textAlign = TextAlign.Center
                             )
