@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -753,27 +754,14 @@ fun YMusicScreen(
 
                 item {
                 if (currentSong != null) {
-                    Column(
+                    ProgressSlider(
+                        positionMs = currentPositionMs,
+                        durationMs = durationMs,
+                        onSeek = onSeek,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
-                    ) {
-                        Slider(
-                            value = if (durationMs > 0L) (currentPositionMs.toFloat() / durationMs.toFloat()) else 0f,
-                            onValueChange = {
-                                val target = (it * durationMs).toLong()
-                                onSeek(target)
-                            },
-                            thumb = { SliderImageThumb() }
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(formatDuration(currentPositionMs))
-                            Text(formatDuration(durationMs))
-                        }
-                    }
+                    )
                 }
                 }
 
@@ -1307,6 +1295,87 @@ private fun SongAlbumArt(
                 fontSize = 32.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+/**
+ * How long the slider keeps showing the seek target after the user releases
+ * the drag, waiting for the 500ms position poll to catch up, before falling
+ * back to the reported playback position.
+ */
+private const val SEEK_HOLD_MAX_MS = 1500L
+
+/**
+ * Playback progress slider: a slider plus the elapsed / total time labels.
+ * While the user is dragging, the thumb and the elapsed label follow the
+ * finger from a local fraction and [onSeek] is invoked once, on release,
+ * instead of firing a real seek on every drag tick.
+ *
+ * After release the slider keeps showing the seek target until the reported
+ * [positionMs] changes from its pre-seek value (the poll now reflects the
+ * seek), or [SEEK_HOLD_MAX_MS] elapses, so the thumb never flashes back to
+ * the stale pre-seek position.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProgressSlider(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(0f) }
+    // Seek target held on screen after release, plus the position reported
+    // at the moment of release, used to detect that the poll caught up.
+    var seekHoldMs by remember { mutableStateOf<Long?>(null) }
+    var positionBeforeSeekMs by remember { mutableStateOf(0L) }
+    val latestPositionMs by rememberUpdatedState(positionMs)
+
+    LaunchedEffect(seekHoldMs) {
+        val holdMs = seekHoldMs ?: return@LaunchedEffect
+        var waited = 0L
+        while (waited < SEEK_HOLD_MAX_MS) {
+            delay(100L)
+            waited += 100L
+            if (latestPositionMs != positionBeforeSeekMs) break
+        }
+        if (seekHoldMs == holdMs) seekHoldMs = null
+    }
+
+    val holdMs = seekHoldMs
+    val displayMs = when {
+        dragging -> (dragFraction * durationMs).toLong()
+        holdMs != null -> holdMs
+        else -> positionMs
+    }
+    val sliderValue = if (durationMs > 0L) displayMs.toFloat() / durationMs else 0f
+
+    Column(modifier = modifier) {
+        Slider(
+            value = sliderValue,
+            onValueChange = {
+                dragFraction = it
+                dragging = true
+            },
+            onValueChangeFinished = {
+                dragging = false
+                val targetMs = (dragFraction * durationMs).toLong()
+                if (durationMs > 0L) {
+                    positionBeforeSeekMs = positionMs
+                    seekHoldMs = targetMs
+                }
+                onSeek(targetMs)
+            },
+            thumb = { SliderImageThumb() }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(formatDuration(displayMs))
+            Text(formatDuration(durationMs))
         }
     }
 }
