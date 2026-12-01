@@ -23,6 +23,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -39,9 +40,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,8 +77,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -92,6 +94,29 @@ import com.example.musicplayer.service.MusicService
 import com.example.musicplayer.ui.MusicViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Number of fixed header items (settings, now-playing card, tabs, search field,
+ * progress slider, transport controls, list title) rendered above the list rows
+ * in the main LazyColumn. List rows start at this index, which the
+ * scroll-to-item logic relies on; keep in sync when adding/removing an
+ * `item { ... }` block above the list content.
+ */
+private const val LIST_HEADER_ITEM_COUNT = 7
+
+/**
+ * Animates the scroll so the item at [index] ends up vertically centered in
+ * the viewport. Replaces the old manual per-row offset/height tracking: the
+ * item is first scrolled into view (which composes and measures it), then the
+ * measured size is used for the centered adjustment.
+ */
+private suspend fun LazyListState.animateScrollToItemCentered(index: Int) {
+    animateScrollToItem(index)
+    val info = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val viewport = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+    val delta = info.offset - (viewport - info.size) / 2
+    if (delta != 0) animateScrollBy(delta.toFloat())
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -166,41 +191,29 @@ fun YMusicScreen(
     var musicFoldersExpanded by remember { mutableStateOf(true) }
     var localVolume by remember { mutableStateOf(volume) }
 
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val scrollContentTopY = remember { mutableStateOf(0f) }
-    val scrollViewportHeight = remember { mutableStateOf(0f) }
-    val songOffsets = remember { mutableMapOf<Long, Float>() }
-    val songRowHeights = remember { mutableMapOf<Long, Float>() }
-    val albumOffsets = remember { mutableMapOf<String, Float>() }
-    val albumRowHeights = remember { mutableMapOf<String, Float>() }
     var scrollToAlbum by remember { mutableStateOf<String?>(null) }
-    val artistOffsets = remember { mutableMapOf<String, Float>() }
-    val artistRowHeights = remember { mutableMapOf<String, Float>() }
     var scrollToArtist by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(scrollToAlbum) {
         val albumName = scrollToAlbum ?: return@LaunchedEffect
-        // Wait one frame so the album list is laid out and scroll bounds are updated.
-        withFrameNanos { }
-        val offset = albumOffsets[albumName]
-        if (offset != null) {
-            val height = albumRowHeights[albumName] ?: 0f
-            val centered = offset - (scrollViewportHeight.value - height) / 2f
-            scrollState.animateScrollTo(centered.toInt().coerceIn(0, scrollState.maxValue))
+        val index = LIST_HEADER_ITEM_COUNT + albums.indexOfFirst { it.name == albumName }
+        if (index >= LIST_HEADER_ITEM_COUNT) {
+            // Wait one frame so the album list is laid out before scrolling.
+            withFrameNanos { }
+            listState.animateScrollToItemCentered(index)
         }
         scrollToAlbum = null
     }
 
     LaunchedEffect(scrollToArtist) {
         val artistName = scrollToArtist ?: return@LaunchedEffect
-        // Wait one frame so the artist list is laid out and scroll bounds are updated.
-        withFrameNanos { }
-        val offset = artistOffsets[artistName]
-        if (offset != null) {
-            val height = artistRowHeights[artistName] ?: 0f
-            val centered = offset - (scrollViewportHeight.value - height) / 2f
-            scrollState.animateScrollTo(centered.toInt().coerceIn(0, scrollState.maxValue))
+        val index = LIST_HEADER_ITEM_COUNT + artists.indexOfFirst { it.name == artistName }
+        if (index >= LIST_HEADER_ITEM_COUNT) {
+            // Wait one frame so the artist list is laid out before scrolling.
+            withFrameNanos { }
+            listState.animateScrollToItemCentered(index)
         }
         scrollToArtist = null
     }
@@ -208,9 +221,27 @@ fun YMusicScreen(
     val playingHighlight =
         MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
 
-    val listToShow = if (isSearching) {
-        filteredSongs
-    } else when (selectedTab) {
+    // Remember the derived list so frequent recompositions (e.g. the playback
+    // progress updating every 500ms) do not re-run these filter/map allocations
+    // on every frame while the user is scrolling.
+    val listToShow = remember(
+        isSearching,
+        filteredSongs,
+        selectedTab,
+        selectedAlbum,
+        selectedArtist,
+        selectedPlaylistName,
+        songs,
+        favoriteSongs,
+        recentSongs,
+        queue,
+        albums,
+        artists,
+        playlists
+    ) {
+        if (isSearching) {
+            filteredSongs
+        } else when (selectedTab) {
         "favorite" -> favoriteSongs
         "recent" -> recentSongs
         "album" -> {
@@ -261,6 +292,7 @@ fun YMusicScreen(
         }
 
         else -> filteredSongs
+        }
     }
 
     val listTitle = if (isSearching) {
@@ -397,17 +429,13 @@ fun YMusicScreen(
                 )
             }
 
-            Column(
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onGloballyPositioned { coords ->
-                        scrollContentTopY.value = coords.positionInRoot().y
-                        scrollViewportHeight.value = coords.size.height.toFloat()
-                    }
-                    .verticalScroll(scrollState)
             ) {
-
+                item {
                 if (showSettings) {
                     Column(
                         modifier = Modifier
@@ -619,7 +647,9 @@ fun YMusicScreen(
                         }
                     }
                 }
+                }
 
+                item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -663,7 +693,9 @@ fun YMusicScreen(
                         }
                     }
                 }
+                }
 
+                item {
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -692,7 +724,9 @@ fun YMusicScreen(
                         onClick = { selectedTab = "artist"; selectedArtist = null; onSearchChange("") }
                     )
                 }
+                }
 
+                item {
                 OutlinedTextField(
                     value = searchText,
                     onValueChange = onSearchChange,
@@ -703,7 +737,9 @@ fun YMusicScreen(
                         unfocusedBorderColor = MaterialTheme.colorScheme.outline
                     )
                 )
+                }
 
+                item {
                 if (currentSong != null) {
                     Column(
                         modifier = Modifier
@@ -727,7 +763,9 @@ fun YMusicScreen(
                         }
                     }
                 }
+                }
 
+                item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -807,7 +845,9 @@ fun YMusicScreen(
                         modifier = Modifier.align(Alignment.CenterEnd)
                     )
                 }
+                }
 
+                item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -845,13 +885,16 @@ fun YMusicScreen(
                         }
                     }
                 }
+                }
 
-                if (!isSearching && selectedTab == "playlist") {
-                    if (playlists.isEmpty()) {
-                        Text(if (language == LanguageManager.LANG_ZH) "暂无歌单" else "No playlists yet")
-                    } else {
-                        Column {
-                            playlists.forEachIndexed { _, playlist ->
+                when {
+                    !isSearching && selectedTab == "playlist" -> {
+                        if (playlists.isEmpty()) {
+                            item {
+                                Text(if (language == LanguageManager.LANG_ZH) "暂无歌单" else "No playlists yet")
+                            }
+                        } else {
+                            items(playlists, key = { it.name }) { playlist ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -870,21 +913,13 @@ fun YMusicScreen(
                             }
                         }
                     }
-                    return@Column
-                }
 
-                if (!isSearching && selectedTab == "album" && selectedAlbum == null) {
-                    Column {
-                        albums.forEachIndexed { _, album ->
+                    !isSearching && selectedTab == "album" && selectedAlbum == null -> {
+                        items(albums, key = { it.name }) { album ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 8.dp)
-                                    .onGloballyPositioned { coords ->
-                                        albumOffsets[album.name] =
-                                            coords.positionInRoot().y - scrollContentTopY.value + scrollState.value
-                                        albumRowHeights[album.name] = coords.size.height.toFloat()
-                                    }
                                     .clickable { selectedAlbum = album.name },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -897,21 +932,13 @@ fun YMusicScreen(
                             }
                         }
                     }
-                    return@Column
-                }
 
-                if (!isSearching && selectedTab == "artist" && selectedArtist == null) {
-                    Column {
-                        artists.forEachIndexed { _, artist ->
+                    !isSearching && selectedTab == "artist" && selectedArtist == null -> {
+                        items(artists, key = { it.name }) { artist ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 8.dp)
-                                    .onGloballyPositioned { coords ->
-                                        artistOffsets[artist.name] =
-                                            coords.positionInRoot().y - scrollContentTopY.value + scrollState.value
-                                        artistRowHeights[artist.name] = coords.size.height.toFloat()
-                                    }
                                     .clickable { selectedArtist = artist.name },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -921,194 +948,74 @@ fun YMusicScreen(
                             }
                         }
                     }
-                    return@Column
-                }
 
-                if (!isSearching && selectedTab == "queue") {
-                    if (queue.isEmpty()) {
-                        Text(if (language == LanguageManager.LANG_ZH) "暂无播放列表" else "Queue is empty")
-                    } else Column {
-                        queue.forEachIndexed { _, song ->
-                            val isPlaying = song.id == currentSong?.id
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        color = if (isPlaying) playingHighlight else Color.Transparent,
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 8.dp)
-                                    .onGloballyPositioned { coords ->
-                                        songOffsets[song.id] =
-                                            coords.positionInRoot().y - scrollContentTopY.value + scrollState.value
-                                        songRowHeights[song.id] = coords.size.height.toFloat()
-                                    },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { onSongClick(song, listToShow) },
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (showAlbumArt) {
-                                        SongAlbumArt(song = song, size = 48.dp)
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                    }
-                                    Column {
-                                        Text(
-                                            text = song.title,
-                                            color = if (isPlaying) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(song.artist)
-                                        if (showPath) {
-                                            Text(
-                                                text = song.path,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = if (isDark) Color(0xFFBDBDBD) else Color(
-                                                    0xFF555555
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (song.duration > 0L) {
-                                        Text(formatDuration(song.duration))
-                                    }
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    val isFavorite = favoriteIds.contains(song.id)
-                                    ActionIconButton(
-                                        drawableRes = if (isFavorite) {
-                                            R.drawable.icon_add_favorite
-                                        } else {
-                                            R.drawable.icon_delete_favorite
-                                        },
-                                        contentDescription = when {
-                                            isFavorite && language == LanguageManager.LANG_ZH -> "取消收藏"
-                                            isFavorite -> "Remove from favorites"
-                                            language == LanguageManager.LANG_ZH -> "收藏"
-                                            else -> "Add to favorites"
-                                        },
-                                        onClick = { onToggleFavorite(song) },
-                                        buttonSize = 40.dp,
-                                        iconSize = 28.dp,
-                                        iconTint = if (isFavorite) Color.Red else Color.White
-                                    )
-                                }
+                    !isSearching && selectedTab == "queue" -> {
+                        if (queue.isEmpty()) {
+                            item {
+                                Text(if (language == LanguageManager.LANG_ZH) "暂无播放列表" else "Queue is empty")
+                            }
+                        } else {
+                            // The queue may contain the same song more than once, so the key
+                            // also uses the item position to stay unique.
+                            itemsIndexed(queue, key = { index, song -> "q$index-${song.id}" }) { _, song ->
+                                SongRow(
+                                    song = song,
+                                    isPlaying = song.id == currentSong?.id,
+                                    isDark = isDark,
+                                    language = language,
+                                    showPath = showPath,
+                                    showAlbumArt = showAlbumArt,
+                                    isFavorite = favoriteIds.contains(song.id),
+                                    playingHighlight = playingHighlight,
+                                    addToPlaylistName = null,
+                                    onSongClick = { onSongClick(song, listToShow) },
+                                    onToggleFavorite = { onToggleFavorite(song) }
+                                )
                             }
                         }
                     }
-                    return@Column
-                }
 
-                Column {
-                    listToShow.forEachIndexed { _, song ->
-                        if (song.id == -1L) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                                    .clickable {
-                                        if (selectedTab == "album") selectedAlbum = song.album
-                                        if (selectedTab == "artist") selectedArtist = song.artist
-                                    },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(song.title)
-                                    Text(song.artist)
-                                }
-                                Text(if (language == LanguageManager.LANG_ZH) "查看" else "Open")
+                    else -> {
+                        items(
+                            listToShow,
+                            key = { song ->
+                                // Fake "open album/artist" rows use the id -1; give them a
+                                // stable key that cannot collide with real song ids.
+                                if (song.id == -1L) "fake-${song.title}-${song.album}" else song.id
                             }
-                            return@forEachIndexed
-                        }
-
-                        val isPlaying = song.id == currentSong?.id
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    color = if (isPlaying) playingHighlight else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 8.dp)
-                                .onGloballyPositioned { coords ->
-                                    songOffsets[song.id] =
-                                        coords.positionInRoot().y - scrollContentTopY.value + scrollState.value
-                                    songRowHeights[song.id] = coords.size.height.toFloat()
-                                },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onSongClick(song, listToShow) },
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (showAlbumArt) {
-                                    SongAlbumArt(song = song, size = 48.dp)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                }
-                                Column {
-                                    Text(
-                                        text = song.title,
-                                        color = if (isPlaying) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(song.artist)
-                                    if (showPath) {
-                                        Text(
-                                            text = song.path,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (isDark) Color(0xFFBDBDBD) else Color(
-                                                0xFF555555
-                                            )
-                                        )
+                        ) { song ->
+                            if (song.id == -1L) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                        .clickable {
+                                            if (selectedTab == "album") selectedAlbum = song.album
+                                            if (selectedTab == "artist") selectedArtist = song.artist
+                                        },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(song.title)
+                                        Text(song.artist)
                                     }
+                                    Text(if (language == LanguageManager.LANG_ZH) "查看" else "Open")
                                 }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (song.duration > 0L) {
-                                    Text(formatDuration(song.duration))
-                                }
-
-                                if (selectedPlaylistName != null) {
-                                    Button(
-                                        onClick = { onAddToPlaylist(selectedPlaylistName!!, song) }
-                                    ) {
-                                        Text(if (language == LanguageManager.LANG_ZH) "加入歌单" else "Add")
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(3.dp))
-                                val isFavorite = favoriteIds.contains(song.id)
-                                ActionIconButton(
-                                    drawableRes = if (isFavorite) {
-                                        R.drawable.icon_add_favorite
-                                    } else {
-                                        R.drawable.icon_delete_favorite
-                                    },
-                                    contentDescription = when {
-                                        isFavorite && language == LanguageManager.LANG_ZH -> "取消收藏"
-                                        isFavorite -> "Remove from favorites"
-                                        language == LanguageManager.LANG_ZH -> "收藏"
-                                        else -> "Add to favorites"
-                                    },
-                                    onClick = { onToggleFavorite(song) },
-                                    buttonSize = 40.dp,
-                                    iconSize = 28.dp,
-                                    iconTint = if (isFavorite) Color.Red else Color.White
+                            } else {
+                                SongRow(
+                                    song = song,
+                                    isPlaying = song.id == currentSong?.id,
+                                    isDark = isDark,
+                                    language = language,
+                                    showPath = showPath,
+                                    showAlbumArt = showAlbumArt,
+                                    isFavorite = favoriteIds.contains(song.id),
+                                    playingHighlight = playingHighlight,
+                                    addToPlaylistName = selectedPlaylistName,
+                                    onSongClick = { onSongClick(song, listToShow) },
+                                    onToggleFavorite = { onToggleFavorite(song) },
+                                    onAddToPlaylist = { onAddToPlaylist(selectedPlaylistName!!, song) }
                                 )
                             }
                         }
@@ -1127,21 +1034,13 @@ fun YMusicScreen(
                 FloatingActionButton(
                     onClick = {
                         currentSong?.let { song ->
-                            if (listToShow.any { it.id == song.id }) {
-                                songOffsets[song.id]?.let { target ->
-                                    val itemHeight = songRowHeights[song.id] ?: 0f
-                                    val viewTop = scrollState.value.toFloat()
-                                    val viewBottom = viewTop + scrollViewportHeight.value
-                                    val itemBottom = target + itemHeight
-                                    val isVisible = itemBottom > viewTop && target < viewBottom
-                                    if (!isVisible) {
-                                        val centered = target - (scrollViewportHeight.value - itemHeight) / 2f
-                                        scope.launch {
-                                            scrollState.animateScrollTo(
-                                                centered.toInt().coerceIn(0, scrollState.maxValue)
-                                            )
-                                        }
-                                    }
+                            val index = LIST_HEADER_ITEM_COUNT +
+                                listToShow.indexOfFirst { it.id == song.id }
+                            if (index >= LIST_HEADER_ITEM_COUNT) {
+                                val isVisible = listState.layoutInfo.visibleItemsInfo
+                                    .any { it.index == index }
+                                if (!isVisible) {
+                                    scope.launch { listState.animateScrollToItemCentered(index) }
                                 }
                             }
                         }
@@ -1163,7 +1062,7 @@ fun YMusicScreen(
                 }
                 FloatingActionButton(
                     onClick = {
-                        scope.launch { scrollState.animateScrollTo(0) }
+                        scope.launch { listState.animateScrollToItem(0) }
                     },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -1188,7 +1087,7 @@ fun YMusicScreen(
         ) {
             FloatingActionButton(
                 onClick = {
-                    scope.launch { scrollState.animateScrollTo(0) }
+                    scope.launch { listState.animateScrollToItem(0) }
                 },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -1256,6 +1155,94 @@ fun YMusicScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SongRow(
+    song: Song,
+    isPlaying: Boolean,
+    isDark: Boolean,
+    language: String,
+    showPath: Boolean,
+    showAlbumArt: Boolean,
+    isFavorite: Boolean,
+    playingHighlight: Color,
+    addToPlaylistName: String?,
+    onSongClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit = {}
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (isPlaying) playingHighlight else Color.Transparent,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onSongClick() },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showAlbumArt) {
+                SongAlbumArt(song = song, size = 48.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+            }
+            Column {
+                Text(
+                    text = song.title,
+                    color = if (isPlaying) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(song.artist)
+                if (showPath) {
+                    Text(
+                        text = song.path,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555)
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (song.duration > 0L) {
+                Text(formatDuration(song.duration))
+            }
+
+            if (addToPlaylistName != null) {
+                Button(onClick = onAddToPlaylist) {
+                    Text(if (language == LanguageManager.LANG_ZH) "加入歌单" else "Add")
+                }
+            }
+
+            Spacer(modifier = Modifier.width(3.dp))
+            ActionIconButton(
+                drawableRes = if (isFavorite) {
+                    R.drawable.icon_add_favorite
+                } else {
+                    R.drawable.icon_delete_favorite
+                },
+                contentDescription = when {
+                    isFavorite && language == LanguageManager.LANG_ZH -> "取消收藏"
+                    isFavorite -> "Remove from favorites"
+                    language == LanguageManager.LANG_ZH -> "收藏"
+                    else -> "Add to favorites"
+                },
+                onClick = onToggleFavorite,
+                buttonSize = 40.dp,
+                iconSize = 28.dp,
+                iconTint = if (isFavorite) Color.Red else Color.White
+            )
         }
     }
 }
