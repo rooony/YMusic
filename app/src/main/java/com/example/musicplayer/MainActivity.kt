@@ -658,7 +658,7 @@ fun YMusicScreen(
                 }
 
                 item {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 16.dp, bottom = 8.dp)
@@ -703,6 +703,34 @@ fun YMusicScreen(
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
+                        }
+                    }
+
+                    // Bitrate and file type of the current song, at the card bottom.
+                    currentSong?.let { song ->
+                        val audioMeta by produceState<AudioMeta?>(
+                            initialValue = null,
+                            song.id,
+                            song.path
+                        ) {
+                            value = AudioMetaLoader.load(song)
+                        }
+                        audioMeta?.let { meta ->
+                            Text(
+                                text = meta.format +
+                                        (meta.bitrateKbps?.let { " · $it kbps" } ?: ""),
+                                fontSize = 12.sp,
+                                // Match the line box to the font size; otherwise the
+                                // inherited 24sp line height adds ~6dp of whitespace
+                                // below the glyphs and the text sits farther from the
+                                // card bottom than the album art does from the top.
+                                lineHeight = 12.sp,
+                                color = if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                            )
                         }
                     }
                 }
