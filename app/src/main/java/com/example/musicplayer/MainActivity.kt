@@ -243,56 +243,56 @@ fun YMusicScreen(
         if (isSearching) {
             filteredSongs
         } else when (selectedTab) {
-        "favorite" -> favoriteSongs
-        "recent" -> recentSongs
-        "album" -> {
-            if (selectedAlbum == null) {
-                albums.map { album ->
-                    Song(
-                        id = -1L,
-                        title = album.name,
-                        artist = album.artist,
-                        album = album.name,
-                        duration = 0L,
-                        uri = "",
-                        path = ""
-                    )
+            "favorite" -> favoriteSongs
+            "recent" -> recentSongs
+            "album" -> {
+                if (selectedAlbum == null) {
+                    albums.map { album ->
+                        Song(
+                            id = -1L,
+                            title = album.name,
+                            artist = album.artist,
+                            album = album.name,
+                            duration = 0L,
+                            uri = "",
+                            path = ""
+                        )
+                    }
+                } else {
+                    songs.filter { it.album == selectedAlbum }
                 }
-            } else {
-                songs.filter { it.album == selectedAlbum }
             }
-        }
 
-        "artist" -> {
-            if (selectedArtist == null) {
-                artists.map { artist ->
-                    Song(
-                        id = -1L,
-                        title = artist.name,
-                        artist = artist.name,
-                        album = "Artist",
-                        duration = 0L,
-                        uri = "",
-                        path = ""
-                    )
+            "artist" -> {
+                if (selectedArtist == null) {
+                    artists.map { artist ->
+                        Song(
+                            id = -1L,
+                            title = artist.name,
+                            artist = artist.name,
+                            album = "Artist",
+                            duration = 0L,
+                            uri = "",
+                            path = ""
+                        )
+                    }
+                } else {
+                    songs.filter { it.artist == selectedArtist }
                 }
-            } else {
-                songs.filter { it.artist == selectedArtist }
             }
-        }
 
-        "queue" -> queue
-        "playlist" -> {
-            if (selectedPlaylistName == null) {
-                songs
-            } else {
-                val found = playlists.find { it.name == selectedPlaylistName }
-                val map = songs.associateBy { it.id }
-                found?.songs?.mapNotNull { map[it] } ?: emptyList()
+            "queue" -> queue
+            "playlist" -> {
+                if (selectedPlaylistName == null) {
+                    songs
+                } else {
+                    val found = playlists.find { it.name == selectedPlaylistName }
+                    val map = songs.associateBy { it.id }
+                    found?.songs?.mapNotNull { map[it] } ?: emptyList()
+                }
             }
-        }
 
-        else -> filteredSongs
+            else -> filteredSongs
         }
     }
 
@@ -444,475 +444,489 @@ fun YMusicScreen(
                     .fillMaxWidth()
             ) {
                 item {
-                if (showSettings) {
+                    if (showSettings) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .background(
+                                    color = if (isDark) Color(0xFF1F1F1F) else Color(0xFFF0F0F0),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .padding(16.dp)
+                        ) {
+                            Text(if (language == LanguageManager.LANG_ZH) "音量" else "Volume")
+                            Slider(
+                                value = localVolume,
+                                onValueChange = {
+                                    localVolume = it
+                                    onSetVolume(it)
+                                },
+                                thumb = { SliderImageThumb() }
+                            )
+
+                            Text(if (language == LanguageManager.LANG_ZH) "自动播放" else "Auto play")
+                            Button(onClick = { onSetAutoPlay(!autoPlay) }) {
+                                Text(
+                                    if (autoPlay) {
+                                        if (language == LanguageManager.LANG_ZH) "关闭自动播放" else "Turn off autoplay"
+                                    } else {
+                                        if (language == LanguageManager.LANG_ZH) "开启自动播放" else "Turn on autoplay"
+                                    }
+                                )
+                            }
+
+                            Text(if (language == LanguageManager.LANG_ZH) "专辑图片" else "Album art")
+                            Button(onClick = { onSetShowAlbumArt(!showAlbumArt) }) {
+                                Text(
+                                    if (showAlbumArt) {
+                                        if (language == LanguageManager.LANG_ZH) "隐藏专辑图片" else "Hide album art"
+                                    } else {
+                                        if (language == LanguageManager.LANG_ZH) "显示专辑图片" else "Show album art"
+                                    }
+                                )
+                            }
+
+                            Text(if (language == LanguageManager.LANG_ZH) "歌曲路径" else "Song path")
+                            Button(onClick = { onSetShowPath(!showPath) }) {
+                                Text(
+                                    if (showPath) {
+                                        if (language == LanguageManager.LANG_ZH) "隐藏歌曲路径" else "Hide song path"
+                                    } else {
+                                        if (language == LanguageManager.LANG_ZH) "显示歌曲路径" else "Show song path"
+                                    }
+                                )
+                            }
+
+                            Text(if (language == LanguageManager.LANG_ZH) "播放动画" else "Playing animation")
+                            Button(
+                                onClick = {
+                                    onSetPlayingAnimationMode(
+                                        if (playingAnimationMode == "gif") "frame" else "gif"
+                                    )
+                                }
+                            ) {
+                                Text(
+                                    if (playingAnimationMode == "gif") {
+                                        if (language == LanguageManager.LANG_ZH) "当前：GIF（点击切换为帧动画）" else "Current: GIF (tap for frame animation)"
+                                    } else {
+                                        if (language == LanguageManager.LANG_ZH) "当前：帧动画（点击切换为GIF）" else "Current: frame animation (tap for GIF)"
+                                    }
+                                )
+                            }
+
+                            Text(if (language == LanguageManager.LANG_ZH) "动画显示" else "Show animation")
+                            Button(onClick = { onSetShowPlayingAnimation(!showPlayingAnimation) }) {
+                                Text(
+                                    if (showPlayingAnimation) {
+                                        if (language == LanguageManager.LANG_ZH) "隐藏动画" else "Hide animation"
+                                    } else {
+                                        if (language == LanguageManager.LANG_ZH) "显示动画" else "Show animation"
+                                    }
+                                )
+                            }
+
+                            Text(if (language == LanguageManager.LANG_ZH) "主题色" else "Theme color")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                listOf(
+                                    0xFFEF4444.toInt(),
+                                    0xFF4F46E5.toInt(),
+                                    0xFF06B6D4.toInt(),
+                                    0xFF10B981.toInt(),
+                                    0xFFF59E0B.toInt()
+                                ).forEach { color ->
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color(color), RoundedCornerShape(6.dp))
+                                            .padding(12.dp)
+                                            .clickable { onSetThemeColor(color) }
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                Button(onClick = { onLanguageChange(LanguageManager.LANG_ZH) }) {
+                                    Text(
+                                        "中文"
+                                    )
+                                }
+                                Button(onClick = { onLanguageChange(LanguageManager.LANG_EN) }) {
+                                    Text(
+                                        "English"
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { musicFoldersExpanded = !musicFoldersExpanded },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = (if (musicFoldersExpanded) "▼ " else "▶ ") +
+                                            if (language == LanguageManager.LANG_ZH) "音乐目录" else "Music folders",
+                                    modifier = Modifier.weight(1f),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            if (musicFoldersExpanded) {
+                                if (musicFolders.isEmpty()) {
+                                    Text(
+                                        if (language == LanguageManager.LANG_ZH) "暂无音乐目录" else "No music folders"
+                                    )
+                                } else {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 8.dp)
+                                    ) {
+                                        musicFolders.forEach { folder ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = folder,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(end = 8.dp)
+                                                )
+                                                ActionIconButton(
+                                                    drawableRes = R.drawable.icon_remove,
+                                                    contentDescription = if (language == LanguageManager.LANG_ZH) "删除" else "Remove",
+                                                    onClick = { onAddExcludedFolder(folder) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { excludedExpanded = !excludedExpanded },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = (if (excludedExpanded) "▼ " else "▶ ") +
+                                            if (language == LanguageManager.LANG_ZH) "已排除目录" else "Excluded folders",
+                                    modifier = Modifier.weight(1f),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            if (excludedExpanded) {
+                                if (excludedFolders.isEmpty()) {
+                                    Text(
+                                        if (language == LanguageManager.LANG_ZH) "暂无已排除目录" else "No excluded folders"
+                                    )
+                                } else {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 8.dp)
+                                    ) {
+                                        excludedFolders.forEach { folder ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = folder,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(end = 8.dp)
+                                                )
+                                                ActionIconButton(
+                                                    drawableRes = R.drawable.icon_add,
+                                                    iconSize = 18.dp,
+                                                    contentDescription = if (language == LanguageManager.LANG_ZH) "添加" else "Add",
+                                                    onClick = { onRemoveExcludedFolder(folder) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp)
+                            .padding(top = 16.dp, bottom = 8.dp)
                             .background(
                                 color = if (isDark) Color(0xFF1F1F1F) else Color(0xFFF0F0F0),
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .padding(16.dp)
                     ) {
-                        Text(if (language == LanguageManager.LANG_ZH) "音量" else "Volume")
-                        Slider(
-                            value = localVolume,
-                            onValueChange = {
-                                localVolume = it
-                                onSetVolume(it)
-                            },
-                            thumb = { SliderImageThumb() }
-                        )
-
-                        Text(if (language == LanguageManager.LANG_ZH) "自动播放" else "Auto play")
-                        Button(onClick = { onSetAutoPlay(!autoPlay) }) {
-                            Text(
-                                if (autoPlay) {
-                                    if (language == LanguageManager.LANG_ZH) "关闭自动播放" else "Turn off autoplay"
-                                } else {
-                                    if (language == LanguageManager.LANG_ZH) "开启自动播放" else "Turn on autoplay"
-                                }
-                            )
-                        }
-
-                        Text(if (language == LanguageManager.LANG_ZH) "专辑图片" else "Album art")
-                        Button(onClick = { onSetShowAlbumArt(!showAlbumArt) }) {
-                            Text(
-                                if (showAlbumArt) {
-                                    if (language == LanguageManager.LANG_ZH) "隐藏专辑图片" else "Hide album art"
-                                } else {
-                                    if (language == LanguageManager.LANG_ZH) "显示专辑图片" else "Show album art"
-                                }
-                            )
-                        }
-
-                        Text(if (language == LanguageManager.LANG_ZH) "歌曲路径" else "Song path")
-                        Button(onClick = { onSetShowPath(!showPath) }) {
-                            Text(
-                                if (showPath) {
-                                    if (language == LanguageManager.LANG_ZH) "隐藏歌曲路径" else "Hide song path"
-                                } else {
-                                    if (language == LanguageManager.LANG_ZH) "显示歌曲路径" else "Show song path"
-                                }
-                            )
-                        }
-
-                        Text(if (language == LanguageManager.LANG_ZH) "播放动画" else "Playing animation")
-                        Button(
-                            onClick = {
-                                onSetPlayingAnimationMode(
-                                    if (playingAnimationMode == "gif") "frame" else "gif"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Album art of the currently playing song.
+                            currentSong?.let { song ->
+                                SongAlbumArt(song = song, size = 48.dp, logoAsPlaceholder = true)
+                                Spacer(modifier = Modifier.width(12.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentSong?.title
+                                        ?: if (language == LanguageManager.LANG_ZH) "未播放" else "Not playing",
+                                    color = if (isDark) Color.White else Color.Black,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = currentSong?.artist
+                                        ?: if (language == LanguageManager.LANG_ZH) "请选择一首歌" else "Select a song",
+                                    color = if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555),
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
-                        ) {
-                            Text(
+                            if (currentSong != null && showPlayingAnimation) {
                                 if (playingAnimationMode == "gif") {
-                                    if (language == LanguageManager.LANG_ZH) "当前：GIF（点击切换为帧动画）" else "Current: GIF (tap for frame animation)"
+                                    PlayingGifAnimation(
+                                        isPlaying = isPlaying,
+                                        modifier = Modifier.size(36.dp)
+                                    )
                                 } else {
-                                    if (language == LanguageManager.LANG_ZH) "当前：帧动画（点击切换为GIF）" else "Current: frame animation (tap for GIF)"
-                                }
-                            )
-                        }
-
-                        Text(if (language == LanguageManager.LANG_ZH) "动画显示" else "Show animation")
-                        Button(onClick = { onSetShowPlayingAnimation(!showPlayingAnimation) }) {
-                            Text(
-                                if (showPlayingAnimation) {
-                                    if (language == LanguageManager.LANG_ZH) "隐藏动画" else "Hide animation"
-                                } else {
-                                    if (language == LanguageManager.LANG_ZH) "显示动画" else "Show animation"
-                                }
-                            )
-                        }
-
-                        Text(if (language == LanguageManager.LANG_ZH) "主题色" else "Theme color")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            listOf(
-                                0xFFEF4444.toInt(),
-                                0xFF4F46E5.toInt(),
-                                0xFF06B6D4.toInt(),
-                                0xFF10B981.toInt(),
-                                0xFFF59E0B.toInt()
-                            ).forEach { color ->
-                                Box(
-                                    modifier = Modifier
-                                        .background(Color(color), RoundedCornerShape(6.dp))
-                                        .padding(12.dp)
-                                        .clickable { onSetThemeColor(color) }
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            Button(onClick = { onLanguageChange(LanguageManager.LANG_ZH) }) { Text("中文") }
-                            Button(onClick = { onLanguageChange(LanguageManager.LANG_EN) }) { Text("English") }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { musicFoldersExpanded = !musicFoldersExpanded },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = (if (musicFoldersExpanded) "▼ " else "▶ ") +
-                                        if (language == LanguageManager.LANG_ZH) "音乐目录" else "Music folders",
-                                modifier = Modifier.weight(1f),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        if (musicFoldersExpanded) {
-                            if (musicFolders.isEmpty()) {
-                                Text(
-                                    if (language == LanguageManager.LANG_ZH) "暂无音乐目录" else "No music folders"
-                                )
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 8.dp)
-                                ) {
-                                    musicFolders.forEach { folder ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = folder,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .padding(end = 8.dp)
-                                            )
-                                            ActionIconButton(
-                                                drawableRes = R.drawable.icon_remove,
-                                                contentDescription = if (language == LanguageManager.LANG_ZH) "删除" else "Remove",
-                                                onClick = { onAddExcludedFolder(folder) }
-                                            )
-                                        }
-                                    }
+                                    PlayingFrameAnimation(
+                                        isPlaying = isPlaying,
+                                        modifier = Modifier.size(24.dp)
+                                    )
                                 }
                             }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { excludedExpanded = !excludedExpanded },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = (if (excludedExpanded) "▼ " else "▶ ") +
-                                        if (language == LanguageManager.LANG_ZH) "已排除目录" else "Excluded folders",
-                                modifier = Modifier.weight(1f),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        if (excludedExpanded) {
-                            if (excludedFolders.isEmpty()) {
-                                Text(
-                                    if (language == LanguageManager.LANG_ZH) "暂无已排除目录" else "No excluded folders"
-                                )
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 8.dp)
-                                ) {
-                                    excludedFolders.forEach { folder ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = folder,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .padding(end = 8.dp)
-                                            )
-                                            ActionIconButton(
-                                                drawableRes = R.drawable.icon_add,
-                                                iconSize = 18.dp,
-                                                contentDescription = if (language == LanguageManager.LANG_ZH) "添加" else "Add",
-                                                onClick = { onRemoveExcludedFolder(folder) }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                }
-
-                item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp, bottom = 8.dp)
-                        .background(
-                            color = if (isDark) Color(0xFF1F1F1F) else Color(0xFFF0F0F0),
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                        .padding(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Album art of the currently playing song.
+                        // Bitrate and file type of the current song, at the card bottom.
                         currentSong?.let { song ->
-                            SongAlbumArt(song = song, size = 48.dp, logoAsPlaceholder = true)
-                            Spacer(modifier = Modifier.width(12.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = currentSong?.title
-                                    ?: if (language == LanguageManager.LANG_ZH) "未播放" else "Not playing",
-                                color = if (isDark) Color.White else Color.Black,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = currentSong?.artist
-                                    ?: if (language == LanguageManager.LANG_ZH) "请选择一首歌" else "Select a song",
-                                color = if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        if (currentSong != null && showPlayingAnimation) {
-                            if (playingAnimationMode == "gif") {
-                                PlayingGifAnimation(
-                                    isPlaying = isPlaying,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                            } else {
-                                PlayingFrameAnimation(
-                                    isPlaying = isPlaying,
-                                    modifier = Modifier.size(24.dp)
+                            val audioMeta by produceState<AudioMeta?>(
+                                initialValue = null,
+                                song.id,
+                                song.path
+                            ) {
+                                value = AudioMetaLoader.load(song)
+                            }
+                            audioMeta?.let { meta ->
+                                Text(
+                                    text = meta.format +
+                                            (meta.bitrateKbps?.let { " · $it kbps" } ?: ""),
+                                    fontSize = 12.sp,
+                                    // Match the line box to the font size; otherwise the
+                                    // inherited 24sp line height adds ~6dp of whitespace
+                                    // below the glyphs and the text sits farther from the
+                                    // card bottom than the album art does from the top.
+                                    lineHeight = 12.sp,
+                                    color = if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp)
                                 )
                             }
                         }
                     }
-
-                    // Bitrate and file type of the current song, at the card bottom.
-                    currentSong?.let { song ->
-                        val audioMeta by produceState<AudioMeta?>(
-                            initialValue = null,
-                            song.id,
-                            song.path
-                        ) {
-                            value = AudioMetaLoader.load(song)
-                        }
-                        audioMeta?.let { meta ->
-                            Text(
-                                text = meta.format +
-                                        (meta.bitrateKbps?.let { " · $it kbps" } ?: ""),
-                                fontSize = 12.sp,
-                                // Match the line box to the font size; otherwise the
-                                // inherited 24sp line height adds ~6dp of whitespace
-                                // below the glyphs and the text sits farther from the
-                                // card bottom than the album art does from the top.
-                                lineHeight = 12.sp,
-                                color = if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp)
-                            )
-                        }
-                    }
-                }
                 }
 
                 item {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TabButton(
-                        text = if (language == LanguageManager.LANG_ZH) "全部" else "All",
-                        selected = selectedTab == "all",
-                        onClick = { selectedTab = "all"; onSearchChange("") }
-                    )
-                    TabButton(
-                        text = if (language == LanguageManager.LANG_ZH) "收藏" else "Favorites",
-                        selected = selectedTab == "favorite",
-                        onClick = { selectedTab = "favorite"; onSearchChange("") }
-                    )
-                    TabButton(
-                        text = if (language == LanguageManager.LANG_ZH) "专辑" else "Albums",
-                        selected = selectedTab == "album",
-                        onClick = { selectedTab = "album"; selectedAlbum = null; onSearchChange("") }
-                    )
-                    TabButton(
-                        text = if (language == LanguageManager.LANG_ZH) "歌手" else "Artists",
-                        selected = selectedTab == "artist",
-                        onClick = { selectedTab = "artist"; selectedArtist = null; onSearchChange("") }
-                    )
-                }
-                }
-
-                item {
-                OutlinedTextField(
-                    value = searchText,
-                    onValueChange = onSearchChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(if (language == LanguageManager.LANG_ZH) "搜索歌曲 / 歌手 / 专辑" else "Search song / artist / album") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    )
-                )
-                }
-
-                item {
-                if (currentSong != null) {
-                    ProgressSlider(
-                        positionMs = currentPositionMs,
-                        durationMs = durationMs,
-                        onSeek = onSeek,
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                    )
-                }
-                }
-
-                item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ActionIconButton(
-                            drawableRes = R.drawable.icon_pre_normal,
-                            pressedDrawableRes = R.drawable.icon_pre_pressed,
-                            contentDescription = if (language == LanguageManager.LANG_ZH) "上一首" else "Previous",
-                            onClick = onPreviousClick,
-                            buttonSize = 48.dp,
-                            iconSize = 48.dp
+                        TabButton(
+                            text = if (language == LanguageManager.LANG_ZH) "全部" else "All",
+                            selected = selectedTab == "all",
+                            onClick = { selectedTab = "all"; onSearchChange("") }
                         )
-                        ActionIconButton(
-                            drawableRes = if (isPlaying) R.drawable.icon_pause_normal else R.drawable.icon_play_normal,
-                            pressedDrawableRes = if (isPlaying) R.drawable.icon_pause_pressed else R.drawable.icon_play_pressed,
-                            contentDescription = if (language == LanguageManager.LANG_ZH) {
-                                if (isPlaying) "暂停" else "播放"
-                            } else {
-                                if (isPlaying) "Pause" else "Play"
-                            },
-                            onClick = onPlayPauseClick,
-                            buttonSize = 56.dp,
-                            iconSize = 48.dp
+                        TabButton(
+                            text = if (language == LanguageManager.LANG_ZH) "收藏" else "Favorites",
+                            selected = selectedTab == "favorite",
+                            onClick = { selectedTab = "favorite"; onSearchChange("") }
                         )
-                        ActionIconButton(
-                            drawableRes = R.drawable.icon_next_normal,
-                            pressedDrawableRes = R.drawable.icon_next_pressed,
-                            contentDescription = if (language == LanguageManager.LANG_ZH) "下一首" else "Next",
-                            onClick = onNextClick,
-                            buttonSize = 48.dp,
-                            iconSize = 48.dp
+                        TabButton(
+                            text = if (language == LanguageManager.LANG_ZH) "专辑" else "Albums",
+                            selected = selectedTab == "album",
+                            onClick = {
+                                selectedTab = "album"; selectedAlbum = null; onSearchChange(
+                                ""
+                            )
+                            }
+                        )
+                        TabButton(
+                            text = if (language == LanguageManager.LANG_ZH) "歌手" else "Artists",
+                            selected = selectedTab == "artist",
+                            onClick = {
+                                selectedTab = "artist"; selectedArtist = null; onSearchChange("")
+                            }
                         )
                     }
-                    ActionIconButton(
-                        drawableRes = when (playMode) {
-                            PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_normal
-                            PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_normal
-                            PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_normal
-                        },
-                        pressedDrawableRes = when (playMode) {
-                            PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_pressed
-                            PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_pressed
-                            PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_pressed
-                        },
-                        contentDescription = when (playMode) {
-                            PlayMode.LIST_LOOP -> if (language == LanguageManager.LANG_ZH) "列表循环" else "List loop"
-                            PlayMode.SHUFFLE -> if (language == LanguageManager.LANG_ZH) "随机" else "Shuffle"
-                            PlayMode.SINGLE_LOOP -> if (language == LanguageManager.LANG_ZH) "单曲" else "Single loop"
-                        },
-                        onClick = {
-                            val next = when (playMode) {
-                                PlayMode.LIST_LOOP -> PlayMode.SHUFFLE
-                                PlayMode.SHUFFLE -> PlayMode.SINGLE_LOOP
-                                PlayMode.SINGLE_LOOP -> PlayMode.LIST_LOOP
-                            }
-                            onPlayModeChange(next)
-                        },
-                        buttonSize = 24.dp,
-                        iconSize = 16.dp,
-                        modifier = Modifier.align(Alignment.CenterStart)
-                    )
-                    ActionIconButton(
-                        drawableRes = R.drawable.icon_playing_list,
-                        contentDescription = if (language == LanguageManager.LANG_ZH) "当前播放" else "Queue",
-                        onClick = {
-                            selectedTab = if (queue.isEmpty()) "all" else "queue"
-                            onSearchChange("")
-                        },
-                        buttonSize = 24.dp,
-                        iconSize = 16.dp,
-                        modifier = Modifier.align(Alignment.CenterEnd)
-                    )
-                }
                 }
 
                 item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val isBackableDetail = !isSearching && (
-                        (selectedTab == "album" && selectedAlbum != null) ||
-                                (selectedTab == "artist" && selectedArtist != null)
+                    OutlinedTextField(
+                        value = searchText,
+                        onValueChange = onSearchChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(if (language == LanguageManager.LANG_ZH) "搜索歌曲 / 歌手 / 专辑" else "Search song / artist / album") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        )
                     )
-                    Text(
-                        text = if (isBackableDetail) {
-                            "← $listTitle (${listToShow.size})"
-                        } else {
-                            "$listTitle (${listToShow.size})"
-                        },
+                }
+
+                item {
+                    if (currentSong != null) {
+                        ProgressSlider(
+                            positionMs = currentPositionMs,
+                            durationMs = durationMs,
+                            onSeek = onSeek,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                        )
+                    }
+                }
+
+                item {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .clickable(enabled = isBackableDetail) {
-                                if (selectedTab == "album") {
-                                    scrollToAlbum = selectedAlbum
-                                    selectedAlbum = null
-                                } else if (selectedTab == "artist") {
-                                    scrollToArtist = selectedArtist
-                                    selectedArtist = null
-                                }
-                            },
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (!isSearching && selectedTab == "favorite" && favoriteIds.isNotEmpty()) {
-                        TextButton(onClick = { showClearFavoritesDialog = true }) {
-                            Text(
-                                if (language == LanguageManager.LANG_ZH) "清空收藏" else "Clear favorites"
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ActionIconButton(
+                                drawableRes = R.drawable.icon_pre_normal,
+                                pressedDrawableRes = R.drawable.icon_pre_pressed,
+                                contentDescription = if (language == LanguageManager.LANG_ZH) "上一首" else "Previous",
+                                onClick = onPreviousClick,
+                                buttonSize = 48.dp,
+                                iconSize = 48.dp
+                            )
+                            ActionIconButton(
+                                drawableRes = if (isPlaying) R.drawable.icon_pause_normal else R.drawable.icon_play_normal,
+                                pressedDrawableRes = if (isPlaying) R.drawable.icon_pause_pressed else R.drawable.icon_play_pressed,
+                                contentDescription = if (language == LanguageManager.LANG_ZH) {
+                                    if (isPlaying) "暂停" else "播放"
+                                } else {
+                                    if (isPlaying) "Pause" else "Play"
+                                },
+                                onClick = onPlayPauseClick,
+                                buttonSize = 56.dp,
+                                iconSize = 48.dp
+                            )
+                            ActionIconButton(
+                                drawableRes = R.drawable.icon_next_normal,
+                                pressedDrawableRes = R.drawable.icon_next_pressed,
+                                contentDescription = if (language == LanguageManager.LANG_ZH) "下一首" else "Next",
+                                onClick = onNextClick,
+                                buttonSize = 48.dp,
+                                iconSize = 48.dp
                             )
                         }
+                        ActionIconButton(
+                            drawableRes = when (playMode) {
+                                PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_normal
+                                PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_normal
+                                PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_normal
+                            },
+                            pressedDrawableRes = when (playMode) {
+                                PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_pressed
+                                PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_pressed
+                                PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_pressed
+                            },
+                            contentDescription = when (playMode) {
+                                PlayMode.LIST_LOOP -> if (language == LanguageManager.LANG_ZH) "列表循环" else "List loop"
+                                PlayMode.SHUFFLE -> if (language == LanguageManager.LANG_ZH) "随机" else "Shuffle"
+                                PlayMode.SINGLE_LOOP -> if (language == LanguageManager.LANG_ZH) "单曲" else "Single loop"
+                            },
+                            onClick = {
+                                val next = when (playMode) {
+                                    PlayMode.LIST_LOOP -> PlayMode.SHUFFLE
+                                    PlayMode.SHUFFLE -> PlayMode.SINGLE_LOOP
+                                    PlayMode.SINGLE_LOOP -> PlayMode.LIST_LOOP
+                                }
+                                onPlayModeChange(next)
+                            },
+                            buttonSize = 24.dp,
+                            iconSize = 16.dp,
+                            modifier = Modifier.align(Alignment.CenterStart)
+                        )
+                        ActionIconButton(
+                            drawableRes = R.drawable.icon_playing_list,
+                            contentDescription = if (language == LanguageManager.LANG_ZH) "当前播放" else "Queue",
+                            onClick = {
+                                selectedTab = if (queue.isEmpty()) "all" else "queue"
+                                onSearchChange("")
+                            },
+                            buttonSize = 24.dp,
+                            iconSize = 16.dp,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
                     }
                 }
+
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val isBackableDetail = !isSearching && (
+                                (selectedTab == "album" && selectedAlbum != null) ||
+                                        (selectedTab == "artist" && selectedArtist != null)
+                                )
+                        Text(
+                            text = if (isBackableDetail) {
+                                "← $listTitle (${listToShow.size})"
+                            } else {
+                                "$listTitle (${listToShow.size})"
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(enabled = isBackableDetail) {
+                                    if (selectedTab == "album") {
+                                        scrollToAlbum = selectedAlbum
+                                        selectedAlbum = null
+                                    } else if (selectedTab == "artist") {
+                                        scrollToArtist = selectedArtist
+                                        selectedArtist = null
+                                    }
+                                },
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (!isSearching && selectedTab == "favorite" && favoriteIds.isNotEmpty()) {
+                            TextButton(onClick = { showClearFavoritesDialog = true }) {
+                                Text(
+                                    if (language == LanguageManager.LANG_ZH) "清空收藏" else "Clear favorites"
+                                )
+                            }
+                        }
+                    }
                 }
 
                 when {
@@ -985,7 +999,9 @@ fun YMusicScreen(
                         } else {
                             // The queue may contain the same song more than once, so the key
                             // also uses the item position to stay unique.
-                            itemsIndexed(queue, key = { index, song -> "q$index-${song.id}" }) { _, song ->
+                            itemsIndexed(
+                                queue,
+                                key = { index, song -> "q$index-${song.id}" }) { _, song ->
                                 SongRow(
                                     song = song,
                                     isPlaying = song.id == currentSong?.id,
@@ -1019,7 +1035,8 @@ fun YMusicScreen(
                                         .padding(vertical = 8.dp)
                                         .clickable {
                                             if (selectedTab == "album") selectedAlbum = song.album
-                                            if (selectedTab == "artist") selectedArtist = song.artist
+                                            if (selectedTab == "artist") selectedArtist =
+                                                song.artist
                                         },
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -1043,7 +1060,12 @@ fun YMusicScreen(
                                     addToPlaylistName = selectedPlaylistName,
                                     onSongClick = { onSongClick(song, listToShow) },
                                     onToggleFavorite = { onToggleFavorite(song) },
-                                    onAddToPlaylist = { onAddToPlaylist(selectedPlaylistName!!, song) }
+                                    onAddToPlaylist = {
+                                        onAddToPlaylist(
+                                            selectedPlaylistName!!,
+                                            song
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -1063,7 +1085,7 @@ fun YMusicScreen(
                     onClick = {
                         currentSong?.let { song ->
                             val index = LIST_HEADER_ITEM_COUNT +
-                                listToShow.indexOfFirst { it.id == song.id }
+                                    listToShow.indexOfFirst { it.id == song.id }
                             if (index >= LIST_HEADER_ITEM_COUNT) {
                                 val isVisible = listState.layoutInfo.visibleItemsInfo
                                     .any { it.index == index }
