@@ -29,9 +29,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,6 +85,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -123,7 +123,7 @@ private suspend fun LazyListState.animateScrollToItemCentered(index: Int) {
  * 播放控制 + 歌曲列表，以及悬浮按钮和加载遮罩。
  * 状态以参数注入（收集自 ViewModel 的 StateFlow），用户操作以 on* 回调上抛。
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YMusicScreen(
     songs: List<Song>,
@@ -750,38 +750,40 @@ fun YMusicScreen(
                 }
 
                 item {
-                    FlowRow(
+                    // 固定一行显示四个标签页按钮并平分宽度，不随语言文字长短换行。
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceAround,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TabButton(
                             text = if (language == LanguageManager.LANG_ZH) "全部" else "All",
                             selected = selectedTab == "all",
-                            onClick = { selectedTab = "all"; onSearchChange("") }
+                            onClick = { selectedTab = "all"; onSearchChange("") },
+                            modifier = Modifier.weight(1f)
                         )
                         TabButton(
                             text = if (language == LanguageManager.LANG_ZH) "收藏" else "Favorites",
                             selected = selectedTab == "favorite",
-                            onClick = { selectedTab = "favorite"; onSearchChange("") }
+                            onClick = { selectedTab = "favorite"; onSearchChange("") },
+                            modifier = Modifier.weight(1f)
                         )
                         TabButton(
                             text = if (language == LanguageManager.LANG_ZH) "专辑" else "Albums",
                             selected = selectedTab == "album",
                             onClick = {
-                                selectedTab = "album"; selectedAlbum = null; onSearchChange(
-                                ""
-                            )
-                            }
+                                selectedTab = "album"; selectedAlbum = null; onSearchChange("")
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                         TabButton(
                             text = if (language == LanguageManager.LANG_ZH) "歌手" else "Artists",
                             selected = selectedTab == "artist",
                             onClick = {
                                 selectedTab = "artist"; selectedArtist = null; onSearchChange("")
-                            }
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -1571,19 +1573,40 @@ private fun PlayingGifAnimation(
     )
 }
 
-/** 顶部标签页按钮：选中时以主题色填充；点击前先清除输入焦点。 */
+/**
+ * 顶部标签页按钮：选中时以主题色填充；点击前先清除输入焦点。
+ *
+ * [modifier] 传入 `Modifier.weight(1f)` 可让按钮平分一行宽度。
+ * 按钮文字单行不换行：放不下时先收紧水平内边距（最小 4dp），
+ * 再逐步缩小字号（最小 9sp），以显示全部文字。内边距与字号两个状态
+ * 都以文字内容为 remember 的 key：切换语言（文字变化）后自动还原为默认值。
+ */
 @Composable
 private fun TabButton(
     text: String,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    val defaultFontSize = MaterialTheme.typography.labelLarge.fontSize
+    val defaultPadding = ButtonDefaults.ContentPadding
+    var fontSize by remember(text) { mutableStateOf(defaultFontSize) }
+    var horizontalPadding by remember(text) {
+        mutableStateOf(defaultPadding.calculateStartPadding(LayoutDirection.Ltr))
+    }
     Button(
         onClick = {
             focusManager.clearFocus()
             onClick()
         },
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(
+            start = horizontalPadding,
+            top = defaultPadding.calculateTopPadding(),
+            end = horizontalPadding,
+            bottom = defaultPadding.calculateBottomPadding()
+        ),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.primary
@@ -1599,7 +1622,19 @@ private fun TabButton(
     ) {
         Text(
             text = text,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            fontSize = fontSize,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            softWrap = false,
+            onTextLayout = { layout ->
+                // 仍有溢出时：优先收紧水平内边距，收到最小值后再缩小字号。
+                if (layout.hasVisualOverflow) {
+                    when {
+                        horizontalPadding > 4.dp -> horizontalPadding -= 4.dp
+                        fontSize > 9.sp -> fontSize = (fontSize.value - 0.5f).sp
+                    }
+                }
+            }
         )
     }
 }
