@@ -7,14 +7,16 @@ import java.io.File
 import java.util.Locale
 
 /**
- * 歌曲的音频元数据（码率与文件类型），显示在正在播放卡片上。
+ * 歌曲的音频元数据（文件类型、码率与文件大小），显示在正在播放卡片上。
  *
  * @property format 文件类型（大写的文件扩展名，如 "MP3"）
  * @property bitrateKbps 平均码率（kbps）；无法推算时为 null
+ * @property sizeBytes 文件大小（字节）；文件不可读时为 null
  */
 data class AudioMeta(
     val format: String,
-    val bitrateKbps: Int? = null
+    val bitrateKbps: Int? = null,
+    val sizeBytes: Long? = null
 )
 
 /**
@@ -40,6 +42,10 @@ object AudioMetaLoader {
         } else {
             null
         }
-        AudioMeta(format = extension, bitrateKbps = bitrateKbps)
+        AudioMeta(
+            format = extension,
+            bitrateKbps = bitrateKbps,
+            sizeBytes = sizeBytes.takeIf { it > 0L }
+        )
     }
 }

@@ -72,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -730,7 +731,8 @@ fun YMusicScreen(
                             audioMeta?.let { meta ->
                                 Text(
                                     text = meta.format +
-                                            (meta.bitrateKbps?.let { " · $it kbps" } ?: ""),
+                                            (meta.bitrateKbps?.let { " · $it kbps" } ?: "") +
+                                            (meta.sizeBytes?.let { " · " + formatFileSize(it) } ?: ""),
                                     fontSize = 12.sp,
                                     // 行高与字号保持一致；否则继承的 24sp 行高
                                     // 会在文字下方多出约 6dp 空白，使文字离卡片
@@ -1608,6 +1610,15 @@ private fun formatDuration(durationMs: Long): String {
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
     return String.format("%02d:%02d", minutes, seconds)
+}
+
+/** 把字节大小格式化为易读形式（如 "8.4 MB"）；不足 1MB 时以 KB 显示。 */
+private fun formatFileSize(bytes: Long): String {
+    return if (bytes >= 1024L * 1024L) {
+        String.format("%.1f MB", bytes / (1024f * 1024f))
+    } else {
+        String.format("%d KB", bytes / 1024L)
+    }
 }
 
 /**
