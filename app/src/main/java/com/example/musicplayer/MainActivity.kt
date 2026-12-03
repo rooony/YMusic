@@ -97,19 +97,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Number of fixed header items (settings, now-playing card, tabs, search field,
- * progress slider, transport controls, list title) rendered above the list rows
- * in the main LazyColumn. List rows start at this index, which the
- * scroll-to-item logic relies on; keep in sync when adding/removing an
- * `item { ... }` block above the list content.
+ * 主 LazyColumn 中列表行上方固定头部项的数量
+ * （设置面板、正在播放卡片、标签页、搜索框、进度条、播放控制、列表标题）。
+ * 列表行从这个下标开始，滚动定位逻辑依赖该值；
+ * 在列表内容上方增删 `item { ... }` 块时需同步更新。
  */
 private const val LIST_HEADER_ITEM_COUNT = 7
 
 /**
- * Animates the scroll so the item at [index] ends up vertically centered in
- * the viewport. Replaces the old manual per-row offset/height tracking: the
- * item is first scrolled into view (which composes and measures it), then the
- * measured size is used for the centered adjustment.
+ * 平滑滚动使 [index] 对应的条目最终停在视口垂直居中的位置。
+ * 取代旧的手动逐行偏移/高度跟踪：先把条目滚进可视区（完成组合与测量），
+ * 再用测得的尺寸做居中修正。
  */
 private suspend fun LazyListState.animateScrollToItemCentered(index: Int) {
     animateScrollToItem(index)
@@ -119,6 +117,11 @@ private suspend fun LazyListState.animateScrollToItemCentered(index: Int) {
     if (delta != 0) animateScrollBy(delta.toFloat())
 }
 
+/**
+ * 应用主界面：顶部标题栏 + 设置面板 + 正在播放卡片 + 标签页 + 搜索框 +
+ * 播放控制 + 歌曲列表，以及悬浮按钮和加载遮罩。
+ * 状态以参数注入（收集自 ViewModel 的 StateFlow），用户操作以 on* 回调上抛。
+ */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun YMusicScreen(
@@ -180,28 +183,29 @@ fun YMusicScreen(
 ) {
     val isSearching = searchText.isNotBlank()
 
-    var selectedTab by remember { mutableStateOf("all") }
-    var selectedAlbum by remember { mutableStateOf<String?>(null) }
-    var selectedArtist by remember { mutableStateOf<String?>(null) }
-    var playlistNameInput by remember { mutableStateOf("") }
-    var selectedPlaylistName by remember { mutableStateOf<String?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showAboutDialog by remember { mutableStateOf(false) }
-    var showClearFavoritesDialog by remember { mutableStateOf(false) }
-    var excludedExpanded by remember { mutableStateOf(false) }
-    var musicFoldersExpanded by remember { mutableStateOf(true) }
-    var localVolume by remember { mutableStateOf(volume) }
+    // ---- 界面本地状态 ----
+    var selectedTab by remember { mutableStateOf("all") }            // 当前标签页：all / favorite / album / artist / queue / playlist
+    var selectedAlbum by remember { mutableStateOf<String?>(null) }  // 专辑页选中的专辑（null 表示还在专辑列表层）
+    var selectedArtist by remember { mutableStateOf<String?>(null) } // 歌手页选中的歌手（null 表示还在歌手列表层）
+    var playlistNameInput by remember { mutableStateOf("") }         // 新建歌单名称输入框文本
+    var selectedPlaylistName by remember { mutableStateOf<String?>(null) } // 歌单页选中的歌单（null 表示还在歌单列表层）
+    var showSettings by remember { mutableStateOf(false) }           // 设置面板是否展开
+    var showAboutDialog by remember { mutableStateOf(false) }        // 「关于」对话框是否显示
+    var showClearFavoritesDialog by remember { mutableStateOf(false) } // 「清空收藏」确认框是否显示
+    var excludedExpanded by remember { mutableStateOf(false) }       // 设置面板「已排除目录」是否展开
+    var musicFoldersExpanded by remember { mutableStateOf(true) }    // 设置面板「音乐目录」是否展开
+    var localVolume by remember { mutableStateOf(volume) }           // 音量滑块的本地即时值
 
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    var scrollToAlbum by remember { mutableStateOf<String?>(null) }
-    var scrollToArtist by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()                           // 主列表的滚动状态
+    val scope = rememberCoroutineScope()                              // 协程作用域，用于启动滚动动画
+    var scrollToAlbum by remember { mutableStateOf<String?>(null) }  // 从专辑详情返回时需要滚动定位的专辑名
+    var scrollToArtist by remember { mutableStateOf<String?>(null) } // 从歌手详情返回时需要滚动定位的歌手名
 
     LaunchedEffect(scrollToAlbum) {
         val albumName = scrollToAlbum ?: return@LaunchedEffect
         val index = LIST_HEADER_ITEM_COUNT + albums.indexOfFirst { it.name == albumName }
         if (index >= LIST_HEADER_ITEM_COUNT) {
-            // Wait one frame so the album list is laid out before scrolling.
+            // 等一帧让专辑列表完成布局后再滚动。
             withFrameNanos { }
             listState.animateScrollToItemCentered(index)
         }
@@ -212,19 +216,19 @@ fun YMusicScreen(
         val artistName = scrollToArtist ?: return@LaunchedEffect
         val index = LIST_HEADER_ITEM_COUNT + artists.indexOfFirst { it.name == artistName }
         if (index >= LIST_HEADER_ITEM_COUNT) {
-            // Wait one frame so the artist list is laid out before scrolling.
+            // 等一帧让歌手列表完成布局后再滚动。
             withFrameNanos { }
             listState.animateScrollToItemCentered(index)
         }
         scrollToArtist = null
     }
 
+    // 正在播放行的背景高亮色（主题色半透明，深色模式下更浓）。
     val playingHighlight =
         MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
 
-    // Remember the derived list so frequent recompositions (e.g. the playback
-    // progress updating every 500ms) do not re-run these filter/map allocations
-    // on every frame while the user is scrolling.
+    // 用 remember 缓存派生列表：频繁的重组（如进度每 500ms 更新一次）
+    // 不会在滚动时每一帧都重跑这些 filter/map 分配。
     val listToShow = remember(
         isSearching,
         filteredSongs,
@@ -296,6 +300,7 @@ fun YMusicScreen(
         }
     }
 
+    // 当前列表标题（随标签页 / 搜索 / 选中项变化，按语言本地化）。
     val listTitle = if (isSearching) {
         if (language == LanguageManager.LANG_ZH) "搜索" else "Search"
     } else when (selectedTab) {
@@ -362,8 +367,7 @@ fun YMusicScreen(
                         contentDescription = if (language == LanguageManager.LANG_ZH) "设置" else "Settings",
                         onClick = {
                             showSettings = !showSettings
-                            // Scroll the list back to the very top so the settings
-                            // panel is visible when it is opened.
+                            // 打开设置面板前先滚回列表顶部，保证面板可见。
                             if (showSettings) {
                                 scope.launch { listState.animateScrollToItem(0) }
                             }
@@ -680,7 +684,7 @@ fun YMusicScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Album art of the currently playing song.
+                            // 当前播放歌曲的专辑封面。
                             currentSong?.let { song ->
                                 SongAlbumArt(song = song, size = 48.dp, logoAsPlaceholder = true)
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -714,7 +718,7 @@ fun YMusicScreen(
                             }
                         }
 
-                        // Bitrate and file type of the current song, at the card bottom.
+                        // 卡片底部显示当前歌曲的码率和文件类型。
                         currentSong?.let { song ->
                             val audioMeta by produceState<AudioMeta?>(
                                 initialValue = null,
@@ -728,10 +732,9 @@ fun YMusicScreen(
                                     text = meta.format +
                                             (meta.bitrateKbps?.let { " · $it kbps" } ?: ""),
                                     fontSize = 12.sp,
-                                    // Match the line box to the font size; otherwise the
-                                    // inherited 24sp line height adds ~6dp of whitespace
-                                    // below the glyphs and the text sits farther from the
-                                    // card bottom than the album art does from the top.
+                                    // 行高与字号保持一致；否则继承的 24sp 行高
+                                    // 会在文字下方多出约 6dp 空白，使文字离卡片
+                                    // 底部比封面离顶部更远。
                                     lineHeight = 12.sp,
                                     color = if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555),
                                     textAlign = TextAlign.Center,
@@ -997,8 +1000,7 @@ fun YMusicScreen(
                                 Text(if (language == LanguageManager.LANG_ZH) "暂无播放列表" else "Queue is empty")
                             }
                         } else {
-                            // The queue may contain the same song more than once, so the key
-                            // also uses the item position to stay unique.
+                            // 队列中可能重复出现同一首歌，key 还带上位置下标以保证唯一。
                             itemsIndexed(
                                 queue,
                                 key = { index, song -> "q$index-${song.id}" }) { _, song ->
@@ -1023,8 +1025,8 @@ fun YMusicScreen(
                         items(
                             listToShow,
                             key = { song ->
-                                // Fake "open album/artist" rows use the id -1; give them a
-                                // stable key that cannot collide with real song ids.
+                                // 伪「打开专辑/歌手」行的 id 为 -1；给它们不会与
+                                // 真实歌曲 id 冲突的稳定 key。
                                 if (song.id == -1L) "fake-${song.title}-${song.album}" else song.id
                             }
                         ) { song ->
@@ -1209,6 +1211,10 @@ fun YMusicScreen(
     }
 }
 
+/**
+ * 单条歌曲行：封面（可选）+ 标题/歌手/路径 + 时长 + 加入歌单（可选）+ 收藏按钮。
+ * 正在播放的行以 [playingHighlight] 高亮，标题显示主题色。
+ */
 @Composable
 private fun SongRow(
     song: Song,
@@ -1299,6 +1305,13 @@ private fun SongRow(
     }
 }
 
+/**
+ * 歌曲专辑封面：通过 [AlbumArtLoader] 异步加载（带缓存）；
+ * 无封面时显示 ♪ 符号，或（可选）以应用 logo 占位。
+ *
+ * @param size 封面边长
+ * @param logoAsPlaceholder 无封面时是否用应用 logo 占位
+ */
 @Composable
 private fun SongAlbumArt(
     song: Song,
@@ -1332,7 +1345,7 @@ private fun SongAlbumArt(
                 modifier = Modifier.fillMaxSize()
             )
         } else if (logoAsPlaceholder) {
-            // App logo as the default image when the song has no artwork.
+            // 无封面时用应用 logo 作为默认图片。
             Image(
                 painter = painterResource(R.drawable.logo_new_11),
                 contentDescription = null,
@@ -1350,22 +1363,19 @@ private fun SongAlbumArt(
 }
 
 /**
- * How long the slider keeps showing the seek target after the user releases
- * the drag, waiting for the 500ms position poll to catch up, before falling
- * back to the reported playback position.
+ * 松手后滑块继续显示 seek 目标位置的最长时间：等待 500ms 一次的
+ * 位置轮询追上进度，超时后才回退到实际上报的播放位置。
  */
 private const val SEEK_HOLD_MAX_MS = 1500L
 
 /**
- * Playback progress slider: a slider plus the elapsed / total time labels.
- * While the user is dragging, the thumb and the elapsed label follow the
- * finger from a local fraction and [onSeek] is invoked once, on release,
- * instead of firing a real seek on every drag tick.
+ * 播放进度滑块：滑杆 + 已播放 / 总时长标签。
+ * 拖动过程中滑块和已播放标签跟随手指（本地比例），[onSeek] 只在
+ * 松手时触发一次，而不是每个拖动帧都真正 seek。
  *
- * After release the slider keeps showing the seek target until the reported
- * [positionMs] changes from its pre-seek value (the poll now reflects the
- * seek), or [SEEK_HOLD_MAX_MS] elapses, so the thumb never flashes back to
- * the stale pre-seek position.
+ * 松手后滑块继续显示 seek 目标，直到上报的 [positionMs] 偏离
+ * seek 前的值（轮询已反映 seek 结果）或超过 [SEEK_HOLD_MAX_MS]，
+ * 避免滑块闪回到过期的旧位置。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1377,8 +1387,8 @@ private fun ProgressSlider(
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
-    // Seek target held on screen after release, plus the position reported
-    // at the moment of release, used to detect that the poll caught up.
+    // 松手后保持在屏幕上的 seek 目标，以及松手瞬间上报的进度，
+    // 用于判断轮询是否已追上。
     var seekHoldMs by remember { mutableStateOf<Long?>(null) }
     var positionBeforeSeekMs by remember { mutableStateOf(0L) }
     val latestPositionMs by rememberUpdatedState(positionMs)
@@ -1430,6 +1440,7 @@ private fun ProgressSlider(
     }
 }
 
+/** 滑块的自定义图片滑钮（以主题色着色的窄图标）。 */
 @Composable
 private fun SliderImageThumb(
     thumbSize: Dp = 28.dp
@@ -1444,6 +1455,10 @@ private fun SliderImageThumb(
     )
 }
 
+/**
+ * 通用图标按钮：按住时切换为 [pressedDrawableRes]（若提供），
+ * 点击前先清除输入焦点（收起软键盘）。
+ */
 @Composable
 private fun ActionIconButton(
     drawableRes: Int,
@@ -1483,6 +1498,10 @@ private fun ActionIconButton(
     }
 }
 
+/**
+ * 正在播放动画（帧动画版）：用 AndroidView 包装 ImageView 播放
+ * frame_anim_playing 帧动画，并以主题色染色。
+ */
 @Composable
 private fun PlayingFrameAnimation(
     isPlaying: Boolean,
@@ -1514,6 +1533,10 @@ private fun PlayingFrameAnimation(
     )
 }
 
+/**
+ * 正在播放动画（GIF 版）：API 28+ 用 ImageDecoder 解码 assets 中的
+ * icon_anim_playing.gif 并播放；低版本回退到 [PlayingFrameAnimation]。
+ */
 @Composable
 private fun PlayingGifAnimation(
     isPlaying: Boolean,
@@ -1546,6 +1569,7 @@ private fun PlayingGifAnimation(
     )
 }
 
+/** 顶部标签页按钮：选中时以主题色填充；点击前先清除输入焦点。 */
 @Composable
 private fun TabButton(
     text: String,
@@ -1578,6 +1602,7 @@ private fun TabButton(
     }
 }
 
+/** 把毫秒时长格式化为 "mm:ss" 形式的字符串。 */
 private fun formatDuration(durationMs: Long): String {
     val totalSeconds = durationMs / 1000L
     val minutes = totalSeconds / 60L
@@ -1585,14 +1610,25 @@ private fun formatDuration(durationMs: Long): String {
     return String.format("%02d:%02d", minutes, seconds)
 }
 
+/**
+ * 应用入口 Activity：申请存储权限、绑定播放服务、收集 ViewModel 状态
+ * 并渲染 Compose 主界面 [YMusicScreen]，同时轮询服务同步播放状态。
+ */
 class MainActivity : ComponentActivity() {
 
+    /** 主界面 ViewModel。 */
     private val viewModel: MusicViewModel by viewModels()
 
+    /** 已绑定的播放服务实例；未绑定时为 null。 */
     private var musicService: MusicService? = null
+
+    /** 是否已绑定服务。 */
     private var isBound = false
+
+    /** 服务尚未连接时暂存的待执行操作，连接成功后执行。 */
     private var pendingServiceAction: ((MusicService) -> Unit)? = null
 
+    /** 按系统版本选择需要的音频读取权限（Android 13+ 用细分的媒体权限）。 */
     private val requiredAudioPermission: String
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -1600,17 +1636,18 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
+    /** 权限申请启动器：授权后初始化扫描；拒绝则结束加载遮罩。 */
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
                 viewModel.initialize()
             } else {
-                // Without the permission no songs can ever load; end the loading
-                // gate instead of leaving the overlay up forever.
+                // 没有权限就永远扫不到歌；结束加载遮罩，别让它一直挂着。
                 viewModel.markLoadingFinished()
             }
         }
 
+    /** 服务连接回调：连接成功后同步播放模式并执行暂存的操作。 */
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as? MusicService.LocalBinder ?: return
@@ -1626,6 +1663,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 应用语言、初始化数据（含权限申请）、订阅状态并渲染界面。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LanguageManager.apply(this)
@@ -1669,8 +1707,7 @@ class MainActivity : ComponentActivity() {
             val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
             val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
 
-            // Keep the loading overlay visible until the songs list has actually been
-            // loaded from the database and rendered, not just when the data arrives.
+            // 等歌曲列表真正加载并渲染完成（而不只是数据到达）再隐藏加载遮罩。
             var loadingVisible by remember { mutableStateOf(true) }
             LaunchedEffect(isLoading) {
                 if (!isLoading) {
@@ -1679,8 +1716,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Push the restored queue + current song into the playback service
-            // without starting playback, so the play button can resume it.
+            // 把恢复出的队列和当前歌曲推给播放服务但不开始播放，
+            // 用户点播放键即可从保存的进度续播。
             LaunchedEffect(pendingServiceRestore) {
                 val restore = pendingServiceRestore ?: return@LaunchedEffect
                 withService { service ->
@@ -1807,6 +1844,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // 每 500ms 轮询一次服务：把播放进度、当前歌曲和播放状态同步到 ViewModel。
             LaunchedEffect(Unit) {
                 while (true) {
                     musicService?.let { service ->
@@ -1825,11 +1863,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 界面可见时绑定（并按需启动）播放服务。 */
     override fun onStart() {
         super.onStart()
         bindMusicService()
     }
 
+    /** 界面不可见时解绑服务（服务本身继续在前台播放）。 */
     override fun onStop() {
         if (isBound) {
             unbindService(serviceConnection)
@@ -1839,6 +1879,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** 以前台服务方式启动并绑定播放服务（已绑定时直接返回）。 */
     private fun bindMusicService() {
         if (isBound) return
         val intent = Intent(this, MusicService::class.java)
@@ -1846,12 +1887,17 @@ class MainActivity : ComponentActivity() {
         isBound = bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
     }
 
+    /** 检查是否已持有音频读取权限。 */
     private fun hasAudioPermission(): Boolean =
         ContextCompat.checkSelfPermission(
             this,
             requiredAudioPermission
         ) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * 服务已连接时立即执行 [action]；否则先触发绑定，
+     * 连接成功后通过 [pendingServiceAction] 再执行。
+     */
     private fun withService(action: (MusicService) -> Unit) {
         val service = musicService
         if (service != null) {
@@ -1862,13 +1908,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * 播放 [list] 中的 [song]：把该列表设为播放队列并从这首歌开始播放，
+     * 同时更新 UI 状态并记录最近播放。
+     */
     private fun playSong(song: Song, list: List<Song>) {
         if (song.id < 0L) return
         val index = list.indexOfFirst { it.id == song.id }
         if (index < 0) return
 
-        // If this very song is already playing, do nothing instead of restarting
-        // playback from the beginning (no matter which list it was clicked in).
+        // 这首歌已在播放时直接忽略，而不是从头重播
+        // （无论它是在哪个列表里被点击的）。
         if (viewModel.isPlaying.value && viewModel.currentSong.value?.id == song.id) return
 
         viewModel.setQueue(list)

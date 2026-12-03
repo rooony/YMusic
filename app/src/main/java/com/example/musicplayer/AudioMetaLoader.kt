@@ -7,8 +7,10 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Bitrate and file type of a song, shown in the now-playing card.
- * [bitrateKbps] is null when it could not be derived.
+ * 歌曲的音频元数据（码率与文件类型），显示在正在播放卡片上。
+ *
+ * @property format 文件类型（大写的文件扩展名，如 "MP3"）
+ * @property bitrateKbps 平均码率（kbps）；无法推算时为 null
  */
 data class AudioMeta(
     val format: String,
@@ -16,14 +18,18 @@ data class AudioMeta(
 )
 
 /**
- * Loads [AudioMeta] for a song on a background thread.
+ * 在后台线程加载歌曲的 [AudioMeta]。
  *
- * The bitrate is the average bitrate derived from the file size and the
- * MediaStore duration (works on all API levels and is closer to reality for
- * VBR files than a nominal header value); the type is the file extension.
+ * 码率由文件大小和 MediaStore 时长推算的平均值（各 API 版本均可用，
+ * 对 VBR 文件比标称头信息更接近真实值）；类型即文件扩展名。
  */
 object AudioMetaLoader {
 
+    /**
+     * 加载指定歌曲的音频元数据。
+     *
+     * @return 没有（可识别的）扩展名时返回 null
+     */
     suspend fun load(song: Song): AudioMeta? = withContext(Dispatchers.IO) {
         val extension = song.path.substringAfterLast('.', "").uppercase(Locale.ROOT)
         if (extension.isEmpty()) return@withContext null

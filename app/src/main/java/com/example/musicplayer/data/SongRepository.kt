@@ -6,25 +6,39 @@ import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * 数据仓库：封装歌曲扫描（MediaStore）与收藏 / 最近播放 / 排除目录
+ * 的 Room 读写，是 ViewModel 访问数据的唯一入口。
+ *
+ * @property context 上下文
+ * @property database Room 数据库实例
+ */
 class SongRepository(
     private val context: Context,
     private val database: SongDatabase
 ) {
+    /** 收藏表 DAO。 */
     private val favoriteDao = database.favoriteSongDao()
+
+    /** 最近播放表 DAO。 */
     private val recentDao = database.recentSongDao()
+
+    /** 排除目录表 DAO。 */
     private val excludedFolderDao = database.excludedFolderDao()
 
     /**
-     * Scans the device's media store and returns every song, excluding songs
-     * under any excluded folder. The result is not persisted: the caller keeps
-     * it in memory for the current session only.
+     * 扫描系统媒体库并返回全部歌曲（已排除排除目录下的歌曲）。
+     * 结果不做持久化，仅由调用方在当前会话中保存在内存里。
+     *
+     * 附带的清理逻辑：
+     * 1. 数据库中已不再包含任何音乐的排除目录会被移除；
+     * 2. 默认排除目录（Android、Download）只在确实包含音乐时才排除。
      */
     suspend fun scanSongs(): List<Song> = withContext(Dispatchers.IO) {
-        // Read the whole library once, unfiltered, so we can tell which folders
-        // actually contain music.
+        // 先完整读取一次未过滤的曲库，以便判断哪些目录真正包含音乐。
         val allSongs = readLocalSongs(emptyList())
 
-        // Drop excluded folders that no longer contain any music.
+        // 移除已不包含任何音乐的排除目录。
         val existing = getExcludedFolders()
         val keptExcluded = existing.filter { folder ->
             allSongs.any { song -> isInExcludedFolder(song.path, listOf(folder)) }
@@ -35,7 +49,7 @@ class SongRepository(
             }
         }
 
-        // Default folders are only excluded when they actually contain music.
+        // 默认目录只在确实包含音乐时才被排除。
         for (dir in getDefaultExcludedFolders()) {
             val alreadyExcluded = keptExcluded.any { normalizePath(it) == normalizePath(dir) }
             if (!alreadyExcluded && allSongs.any { song -> isInExcludedFolder(song.path, listOf(dir)) }) {
@@ -47,6 +61,7 @@ class SongRepository(
         allSongs.filter { song -> !isInExcludedFolder(song.path, keptExcluded) }
     }
 
+    /** 新增一个排除目录（归一化路径后入库）。 */
     suspend fun addExcludedFolder(path: String) {
         val clean = normalizePath(path)
         if (clean.isNotBlank()) {
@@ -54,14 +69,20 @@ class SongRepository(
         }
     }
 
+    /** 移除一个排除目录（重新纳入扫描）。 */
     suspend fun removeExcludedFolder(path: String) {
         excludedFolderDao.removeFolder(normalizePath(path))
     }
 
+    /** 返回当前所有排除目录的路径列表。 */
     suspend fun getExcludedFolders(): List<String> {
         return excludedFolderDao.getFolders().map { it.path }
     }
 
+    /**
+     * 返回默认排除目录（系统公共存储下噪声较多的目录）。
+     * 目前为 Android（应用私有数据）与 Download（下载目录）。
+     */
     suspend fun getDefaultExcludedFolders(): List<String> {
         val root = "/storage/emulated/0"
         return listOf(
@@ -70,6 +91,7 @@ class SongRepository(
         )
     }
 
+    /** 收藏 / 取消收藏指定歌曲（按当前状态取反）。 */
     suspend fun toggleFavorite(songId: Long) {
         val isFavorite = favoriteDao.isFavorite(songId)
         if (isFavorite) {
@@ -79,18 +101,22 @@ class SongRepository(
         }
     }
 
+    /** 判断指定歌曲是否已收藏。 */
     suspend fun isFavorite(songId: Long): Boolean {
         return favoriteDao.isFavorite(songId)
     }
 
+    /** 返回所有已收藏歌曲的 ID 列表。 */
     suspend fun getFavoriteSongIds(): List<Long> {
         return favoriteDao.getFavoriteIds()
     }
 
+    /** 清空所有收藏。 */
     suspend fun clearFavorites() {
         favoriteDao.clearFavorites()
     }
 
+    /** 记录一次最近播放（写入歌曲 ID 与标题、歌手快照）。 */
     suspend fun addRecentPlay(song: Song) {
         recentDao.insertRecent(
             RecentSong(
@@ -101,10 +127,16 @@ class SongRepository(
         )
     }
 
+    /** 返回最近播放记录（最多 20 条，按时间倒序）。 */
     suspend fun getRecentSongs(): List<RecentSong> {
         return recentDao.getRecentSongs()
     }
 
+    /**
+     * 从 MediaStore 读取全部音频（IS_MUSIC 标记），过滤掉
+     * [excludedFolders] 中的目录，并按「标题 → 歌手 → ID」排序，
+     * 与旧版数据库的排序保持一致。
+     */
     private fun readLocalSongs(excludedFolders: List<String>): List<Song> {
         val result = mutableListOf<Song>()
 
@@ -167,11 +199,12 @@ class SongRepository(
             }
         }
 
-        // The DB previously returned the list sorted by title (ORDER BY title
-        // ASC); keep that ordering so the UI looks the same after the switch.
+        // 旧版数据库返回的列表按标题排序；保持相同的排序，
+        // 切换到 MediaStore 后界面观感不变。
         return result.sortedWith(compareBy({ it.title }, { it.artist }, { it.id }))
     }
 
+    /** 判断歌曲路径是否位于任一排除目录（前缀匹配，忽略大小写）。 */
     private fun isInExcludedFolder(songPath: String, excludedFolders: List<String>): Boolean {
         if (songPath.isBlank()) return false
         val normalizedSongPath = normalizePath(songPath)
@@ -181,6 +214,7 @@ class SongRepository(
         }
     }
 
+    /** 路径归一化：反斜杠转正斜杠、去首尾空白、去尾部斜杠。 */
     private fun normalizePath(path: String): String {
         return path.replace("\\", "/").trim().trimEnd('/')
     }
