@@ -750,58 +750,6 @@ fun YMusicScreen(
                 }
 
                 item {
-                    // 固定一行显示四个标签页按钮并平分宽度，不随语言文字长短换行。
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TabButton(
-                            text = if (language == LanguageManager.LANG_ZH) "全部" else "All",
-                            selected = selectedTab == "all",
-                            onClick = { selectedTab = "all"; onSearchChange("") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TabButton(
-                            text = if (language == LanguageManager.LANG_ZH) "收藏" else "Favorites",
-                            selected = selectedTab == "favorite",
-                            onClick = { selectedTab = "favorite"; onSearchChange("") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TabButton(
-                            text = if (language == LanguageManager.LANG_ZH) "专辑" else "Albums",
-                            selected = selectedTab == "album",
-                            onClick = {
-                                selectedTab = "album"; selectedAlbum = null; onSearchChange("")
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TabButton(
-                            text = if (language == LanguageManager.LANG_ZH) "歌手" else "Artists",
-                            selected = selectedTab == "artist",
-                            onClick = {
-                                selectedTab = "artist"; selectedArtist = null; onSearchChange("")
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                item {
-                    OutlinedTextField(
-                        value = searchText,
-                        onValueChange = onSearchChange,
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text(if (language == LanguageManager.LANG_ZH) "搜索歌曲 / 歌手 / 专辑" else "Search song / artist / album") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                        )
-                    )
-                }
-
-                item {
                     if (currentSong != null) {
                         ProgressSlider(
                             positionMs = currentPositionMs,
@@ -894,6 +842,58 @@ fun YMusicScreen(
                             modifier = Modifier.align(Alignment.CenterEnd)
                         )
                     }
+                }
+
+                item {
+                    // 固定一行显示四个标签页按钮并平分宽度，不随语言文字长短换行。
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TabButton(
+                            text = if (language == LanguageManager.LANG_ZH) "全部" else "All",
+                            selected = selectedTab == "all",
+                            onClick = { selectedTab = "all"; onSearchChange("") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TabButton(
+                            text = if (language == LanguageManager.LANG_ZH) "收藏" else "Favorites",
+                            selected = selectedTab == "favorite",
+                            onClick = { selectedTab = "favorite"; onSearchChange("") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TabButton(
+                            text = if (language == LanguageManager.LANG_ZH) "专辑" else "Albums",
+                            selected = selectedTab == "album",
+                            onClick = {
+                                selectedTab = "album"; selectedAlbum = null; onSearchChange("")
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TabButton(
+                            text = if (language == LanguageManager.LANG_ZH) "歌手" else "Artists",
+                            selected = selectedTab == "artist",
+                            onClick = {
+                                selectedTab = "artist"; selectedArtist = null; onSearchChange("")
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = searchText,
+                        onValueChange = onSearchChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(if (language == LanguageManager.LANG_ZH) "搜索歌曲 / 歌手 / 专辑" else "Search song / artist / album") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        )
+                    )
                 }
 
                 item {
@@ -1595,7 +1595,7 @@ private fun TabButton(
     var horizontalPadding by remember(text) {
         mutableStateOf(defaultPadding.calculateStartPadding(LayoutDirection.Ltr))
     }
-    Button(
+    TextButton(
         onClick = {
             focusManager.clearFocus()
             onClick()
@@ -1607,16 +1607,11 @@ private fun TabButton(
             end = horizontalPadding,
             bottom = defaultPadding.calculateBottomPadding()
         ),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) {
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = if (selected) {
                 MaterialTheme.colorScheme.primary
             } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-            contentColor = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                MaterialTheme.colorScheme.onSurface
             }
         )
     ) {
