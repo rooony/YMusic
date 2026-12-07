@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,9 +31,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,16 +51,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,8 +75,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
@@ -96,6 +101,7 @@ import com.example.musicplayer.service.MusicService
 import com.example.musicplayer.ui.MusicViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * 主 LazyColumn 中列表行上方固定头部项的数量
@@ -467,6 +473,7 @@ fun YMusicScreen(
                                     localVolume = it
                                     onSetVolume(it)
                                 },
+                                track = { ThinSliderTrack(it) },
                                 thumb = { SliderImageThumb() }
                             )
 
@@ -730,9 +737,12 @@ fun YMusicScreen(
                             }
                             audioMeta?.let { meta ->
                                 Text(
-                                    text = meta.format +
-                                            (meta.bitrateKbps?.let { " · $it kbps" } ?: "") +
-                                            (meta.sizeBytes?.let { " · " + formatFileSize(it) } ?: ""),
+                                    text = listOfNotNull(
+                                        meta.sampleRateHz?.let { formatSampleRate(it) },
+                                        meta.bitrateKbps?.let { "$it kbps" },
+                                        meta.sizeBytes?.let { formatFileSize(it) },
+                                        meta.format
+                                    ).joinToString(" · "),
                                     fontSize = 12.sp,
                                     // 行高与字号保持一致；否则继承的 24sp 行高
                                     // 会在文字下方多出约 6dp 空白，使文字离卡片
@@ -750,97 +760,103 @@ fun YMusicScreen(
                 }
 
                 item {
-                    if (currentSong != null) {
-                        ProgressSlider(
-                            positionMs = currentPositionMs,
-                            durationMs = durationMs,
-                            onSeek = onSeek,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                        )
-                    }
-                }
-
-                item {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp)
+                            .padding(top = 8.dp, bottom = 8.dp)
+                            .background(
+                                color = if (isDark) Color(0xFF1F1F1F) else Color(0xFFF0F0F0),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .padding(16.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ActionIconButton(
-                                drawableRes = R.drawable.icon_pre_normal,
-                                pressedDrawableRes = R.drawable.icon_pre_pressed,
-                                contentDescription = if (language == LanguageManager.LANG_ZH) "上一首" else "Previous",
-                                onClick = onPreviousClick,
-                                buttonSize = 48.dp,
-                                iconSize = 48.dp
-                            )
-                            ActionIconButton(
-                                drawableRes = if (isPlaying) R.drawable.icon_pause_normal else R.drawable.icon_play_normal,
-                                pressedDrawableRes = if (isPlaying) R.drawable.icon_pause_pressed else R.drawable.icon_play_pressed,
-                                contentDescription = if (language == LanguageManager.LANG_ZH) {
-                                    if (isPlaying) "暂停" else "播放"
-                                } else {
-                                    if (isPlaying) "Pause" else "Play"
-                                },
-                                onClick = onPlayPauseClick,
-                                buttonSize = 56.dp,
-                                iconSize = 48.dp
-                            )
-                            ActionIconButton(
-                                drawableRes = R.drawable.icon_next_normal,
-                                pressedDrawableRes = R.drawable.icon_next_pressed,
-                                contentDescription = if (language == LanguageManager.LANG_ZH) "下一首" else "Next",
-                                onClick = onNextClick,
-                                buttonSize = 48.dp,
-                                iconSize = 48.dp
+                        if (currentSong != null) {
+                            ProgressSlider(
+                                positionMs = currentPositionMs,
+                                durationMs = durationMs,
+                                onSeek = onSeek,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        ActionIconButton(
-                            drawableRes = when (playMode) {
-                                PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_normal
-                                PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_normal
-                                PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_normal
-                            },
-                            pressedDrawableRes = when (playMode) {
-                                PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_pressed
-                                PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_pressed
-                                PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_pressed
-                            },
-                            contentDescription = when (playMode) {
-                                PlayMode.LIST_LOOP -> if (language == LanguageManager.LANG_ZH) "列表循环" else "List loop"
-                                PlayMode.SHUFFLE -> if (language == LanguageManager.LANG_ZH) "随机" else "Shuffle"
-                                PlayMode.SINGLE_LOOP -> if (language == LanguageManager.LANG_ZH) "单曲" else "Single loop"
-                            },
-                            onClick = {
-                                val next = when (playMode) {
-                                    PlayMode.LIST_LOOP -> PlayMode.SHUFFLE
-                                    PlayMode.SHUFFLE -> PlayMode.SINGLE_LOOP
-                                    PlayMode.SINGLE_LOOP -> PlayMode.LIST_LOOP
-                                }
-                                onPlayModeChange(next)
-                            },
-                            buttonSize = 24.dp,
-                            iconSize = 16.dp,
-                            modifier = Modifier.align(Alignment.CenterStart)
-                        )
-                        ActionIconButton(
-                            drawableRes = R.drawable.icon_playing_list,
-                            contentDescription = if (language == LanguageManager.LANG_ZH) "当前播放" else "Queue",
-                            onClick = {
-                                selectedTab = if (queue.isEmpty()) "all" else "queue"
-                                onSearchChange("")
-                            },
-                            buttonSize = 24.dp,
-                            iconSize = 16.dp,
-                            modifier = Modifier.align(Alignment.CenterEnd)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ActionIconButton(
+                                    drawableRes = R.drawable.icon_pre_normal,
+                                    pressedDrawableRes = R.drawable.icon_pre_pressed,
+                                    contentDescription = if (language == LanguageManager.LANG_ZH) "上一首" else "Previous",
+                                    onClick = onPreviousClick,
+                                    buttonSize = 36.dp,
+                                    iconSize = 36.dp
+                                )
+                                ActionIconButton(
+                                    drawableRes = if (isPlaying) R.drawable.icon_pause_normal else R.drawable.icon_play_normal,
+                                    pressedDrawableRes = if (isPlaying) R.drawable.icon_pause_pressed else R.drawable.icon_play_pressed,
+                                    contentDescription = if (language == LanguageManager.LANG_ZH) {
+                                        if (isPlaying) "暂停" else "播放"
+                                    } else {
+                                        if (isPlaying) "Pause" else "Play"
+                                    },
+                                    onClick = onPlayPauseClick,
+                                    buttonSize = 42.dp,
+                                    iconSize = 36.dp
+                                )
+                                ActionIconButton(
+                                    drawableRes = R.drawable.icon_next_normal,
+                                    pressedDrawableRes = R.drawable.icon_next_pressed,
+                                    contentDescription = if (language == LanguageManager.LANG_ZH) "下一首" else "Next",
+                                    onClick = onNextClick,
+                                    buttonSize = 36.dp,
+                                    iconSize = 36.dp
+                                )
+                            }
+                            ActionIconButton(
+                                drawableRes = when (playMode) {
+                                    PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_normal
+                                    PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_normal
+                                    PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_normal
+                                },
+                                pressedDrawableRes = when (playMode) {
+                                    PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_pressed
+                                    PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_pressed
+                                    PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_pressed
+                                },
+                                contentDescription = when (playMode) {
+                                    PlayMode.LIST_LOOP -> if (language == LanguageManager.LANG_ZH) "列表循环" else "List loop"
+                                    PlayMode.SHUFFLE -> if (language == LanguageManager.LANG_ZH) "随机" else "Shuffle"
+                                    PlayMode.SINGLE_LOOP -> if (language == LanguageManager.LANG_ZH) "单曲" else "Single loop"
+                                },
+                                onClick = {
+                                    val next = when (playMode) {
+                                        PlayMode.LIST_LOOP -> PlayMode.SHUFFLE
+                                        PlayMode.SHUFFLE -> PlayMode.SINGLE_LOOP
+                                        PlayMode.SINGLE_LOOP -> PlayMode.LIST_LOOP
+                                    }
+                                    onPlayModeChange(next)
+                                },
+                                buttonSize = 24.dp,
+                                iconSize = 16.dp,
+                                modifier = Modifier.align(Alignment.CenterStart)
+                            )
+                            ActionIconButton(
+                                drawableRes = R.drawable.icon_playing_list,
+                                contentDescription = if (language == LanguageManager.LANG_ZH) "当前播放" else "Queue",
+                                onClick = {
+                                    selectedTab = if (queue.isEmpty()) "all" else "queue"
+                                    onSearchChange("")
+                                },
+                                buttonSize = 24.dp,
+                                iconSize = 16.dp,
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                            )
+                        }
                     }
                 }
 
@@ -1417,29 +1433,64 @@ private fun ProgressSlider(
     val sliderValue = if (durationMs > 0L) displayMs.toFloat() / durationMs else 0f
 
     Column(modifier = modifier) {
-        Slider(
-            value = sliderValue,
-            onValueChange = {
-                dragFraction = it
-                dragging = true
-            },
-            onValueChangeFinished = {
-                dragging = false
-                val targetMs = (dragFraction * durationMs).toLong()
-                if (durationMs > 0L) {
-                    positionBeforeSeekMs = positionMs
-                    seekHoldMs = targetMs
-                }
-                onSeek(targetMs)
-            },
-            thumb = { SliderImageThumb() }
-        )
+        CompositionLocalProvider(
+            LocalMinimumInteractiveComponentSize provides 24.dp
+        ) {
+            Slider(
+                value = sliderValue,
+                onValueChange = {
+                    dragFraction = it
+                    dragging = true
+                },
+                onValueChangeFinished = {
+                    dragging = false
+                    val targetMs = (dragFraction * durationMs).toLong()
+                    if (durationMs > 0L) {
+                        positionBeforeSeekMs = positionMs
+                        seekHoldMs = targetMs
+                    }
+                    onSeek(targetMs)
+                },
+                track = { ThinSliderTrack(it) },
+                thumb = { SliderImageThumb() }
+            )
+        }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp, 0.dp, 8.dp, 0.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(formatDuration(displayMs))
             Text(formatDuration(durationMs))
+        }
+    }
+}
+
+/** 高度减半（2dp）的细进度条轨道：未填充段 + 主题色已填充段。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThinSliderTrack(sliderState: SliderState) {
+    val fraction = sliderState.value.coerceIn(0f, 1f)
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.surfaceVariant
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.dp)
+    ) {
+        val corner = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(
+            color = inactiveColor,
+            size = size,
+            cornerRadius = corner
+        )
+        if (fraction > 0f) {
+            drawRoundRect(
+                color = activeColor,
+                size = Size(size.width * fraction, size.height),
+                cornerRadius = corner
+            )
         }
     }
 }
@@ -1454,7 +1505,7 @@ private fun SliderImageThumb(
         contentDescription = null,
         modifier = Modifier
             .width(8.dp)
-            .height(20.dp),
+            .height(10.dp),
         colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary)
     )
 }
@@ -1648,6 +1699,16 @@ private fun formatFileSize(bytes: Long): String {
         String.format("%.1f MB", bytes / (1024f * 1024f))
     } else {
         String.format("%d KB", bytes / 1024L)
+    }
+}
+
+/** 把采样率（Hz）格式化为易读形式（如 "44.1 kHz"、"48 kHz"）。 */
+private fun formatSampleRate(hz: Int): String {
+    val khz = hz / 1000f
+    return if (khz % 1f == 0f) {
+        "${khz.toInt()} kHz"
+    } else {
+        String.format(Locale.ROOT, "%.1f kHz", khz)
     }
 }
 
