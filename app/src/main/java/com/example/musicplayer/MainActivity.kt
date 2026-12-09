@@ -27,6 +27,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -89,9 +91,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -221,6 +227,11 @@ fun YMusicScreen(
     var scrollToAlbum by remember { mutableStateOf<String?>(null) }  // 从专辑详情返回时需要滚动定位的专辑名
     var scrollToArtist by remember { mutableStateOf<String?>(null) } // 从歌手详情返回时需要滚动定位的歌手名
 
+    // 点击搜索框以外区域时清除其焦点（隐藏光标、收起软键盘）。
+    val focusManager = LocalFocusManager.current
+    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }         // 根容器坐标，用于换算点击位置
+    var searchFieldCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }  // 搜索框坐标
+
     LaunchedEffect(scrollToAlbum) {
         val albumName = scrollToAlbum ?: return@LaunchedEffect
         val index = LIST_HEADER_ITEM_COUNT + albums.indexOfFirst { it.name == albumName }
@@ -335,7 +346,36 @@ fun YMusicScreen(
         else -> if (language == LanguageManager.LANG_ZH) "全部" else "All"
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootCoords = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    // 初始 pass 只观察按下、不消费事件，子控件照常处理点击。
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial
+                    )
+                    val root = rootCoords ?: return@awaitEachGesture
+                    if (!root.isAttached) return@awaitEachGesture
+                    val field = searchFieldCoords
+                    if (field == null || !field.isAttached) {
+                        // 搜索框已不在布局中（如列表项被回收）：任意按下直接清除焦点。
+                        focusManager.clearFocus()
+                        return@awaitEachGesture
+                    }
+                    // 把按下位置换算到根布局坐标，与搜索框区域比较。
+                    val pos = down.position + root.positionInRoot()
+                    val fieldPos = field.positionInRoot()
+                    val fieldW = field.size.width.toFloat()
+                    val fieldH = field.size.height.toFloat()
+                    val insideField = pos.x >= fieldPos.x && pos.x <= fieldPos.x + fieldW &&
+                            pos.y >= fieldPos.y && pos.y <= fieldPos.y + fieldH
+                    if (!insideField) focusManager.clearFocus()
+                }
+            }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -836,14 +876,14 @@ fun YMusicScreen(
                             }
                             ActionIconButton(
                                 drawableRes = when (playMode) {
-                                    PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_normal
-                                    PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_normal
-                                    PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_normal
-                                },
-                                pressedDrawableRes = when (playMode) {
                                     PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_pressed
                                     PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_pressed
                                     PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_pressed
+                                },
+                                pressedDrawableRes = when (playMode) {
+                                    PlayMode.LIST_LOOP -> R.drawable.icon_mode_list_loop_normal
+                                    PlayMode.SHUFFLE -> R.drawable.icon_mode_shuffle_normal
+                                    PlayMode.SINGLE_LOOP -> R.drawable.icon_mode_single_loop_normal
                                 },
                                 contentDescription = when (playMode) {
                                     PlayMode.LIST_LOOP -> if (language == LanguageManager.LANG_ZH) "列表循环" else "List loop"
@@ -918,17 +958,31 @@ fun YMusicScreen(
 
                 item {
                     // 与正在播放卡片一致的背景样式，去掉外边框。
+                    // 背景用 Modifier.background 自绘而不是 *ContainerColor：
+                    // Material3 的 TextField 内部对 ContainerColor 用 animateColorAsState
+                    // 做颜色过渡动画，切换白天黑夜时会慢半拍；自绘背景则瞬时切换。
                     OutlinedTextField(
                         value = searchText,
-                        onValueChange = onSearchChange,
-                        modifier = Modifier.fillMaxWidth(),
+                        onValueChange = { text ->
+                            // 不接受换行符，最多 15 个字符。
+                            val sanitized = text.filterNot { it == '\n' || it == '\r' }
+                            onSearchChange(sanitized.take(15))
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                color = if (isDark) Color(0xFF1F1F1F) else Color(0xFFF0F0F0),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .onGloballyPositioned { searchFieldCoords = it },
                         shape = RoundedCornerShape(16.dp),
                         placeholder = { Text(if (language == LanguageManager.LANG_ZH) "搜索歌曲 / 歌手 / 专辑" else "Search song / artist / album") },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Color.Transparent,
                             unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = if (isDark) Color(0x001F1F1F) else Color(0x00F0F0F0),
-                            unfocusedContainerColor = if (isDark) Color(0x001F1F1F) else Color(0x00F0F0F0)
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent
                         )
                     )
                 }
@@ -1514,7 +1568,7 @@ private fun DraggableFloatingButtons(
             val cur = pos ?: return
             val w = clusterSize.width.toFloat()
             val targetX = if (cur.x + w / 2f < parentWidthPx / 2f) 0f
-                else (parentWidthPx - w).coerceAtLeast(0f)
+            else (parentWidthPx - w).coerceAtLeast(0f)
             scope.launch {
                 animate(cur.x, targetX, animationSpec = tween(durationMillis = 200)) { v, _ ->
                     pos = clampPos(Offset(v, cur.y))
