@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.example.musicplayer.LocalStateManager
 import com.example.musicplayer.MainActivity
 import com.example.musicplayer.PlayMode
+import com.example.musicplayer.R
 import com.example.musicplayer.SettingsManager
 import com.example.musicplayer.data.Song
 import kotlin.random.Random
@@ -472,9 +473,26 @@ class MusicService : Service() {
         loadArtworkBitmap(song)?.let { artwork ->
             builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork)
             builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artwork)
+        } ?: run {
+            // 无专辑封面时同步应用 Logo，保证锁屏 / 通知栏有封面可显示。
+            logoArtworkBitmap()?.let { logo ->
+                builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, logo)
+                builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, logo)
+            }
         }
 
         return builder.build()
+    }
+
+    /** 应用 Logo 位图缓存：无封面歌曲的 MediaSession 封面回退图。 */
+    private var logoBitmap: Bitmap? = null
+
+    /** 读取应用 Logo（logo_new_11）位图，解码一次后复用。 */
+    private fun logoArtworkBitmap(): Bitmap? {
+        if (logoBitmap == null) {
+            logoBitmap = BitmapFactory.decodeResource(resources, R.drawable.logo_new_11)
+        }
+        return logoBitmap
     }
 
     /**
