@@ -20,15 +20,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,6 +41,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,12 +83,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -91,6 +99,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,9 +110,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.musicplayer.data.Song
 import com.example.musicplayer.service.MusicService
 import com.example.musicplayer.ui.MusicViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * 主 LazyColumn 中列表行上方固定头部项的数量
@@ -1102,61 +1114,25 @@ fun YMusicScreen(
         }
 
         if (selectedTab == "all" || selectedTab == "favorite" || selectedTab == "queue") {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FloatingActionButton(
-                    onClick = {
-                        currentSong?.let { song ->
-                            val index = LIST_HEADER_ITEM_COUNT +
-                                    listToShow.indexOfFirst { it.id == song.id }
-                            if (index >= LIST_HEADER_ITEM_COUNT) {
-                                val isVisible = listState.layoutInfo.visibleItemsInfo
-                                    .any { it.index == index }
-                                if (!isVisible) {
-                                    scope.launch { listState.animateScrollToItemCentered(index) }
-                                }
+            DraggableFloatingButtons(
+                language = language,
+                onLocate = {
+                    currentSong?.let { song ->
+                        val index = LIST_HEADER_ITEM_COUNT +
+                                listToShow.indexOfFirst { it.id == song.id }
+                        if (index >= LIST_HEADER_ITEM_COUNT) {
+                            val isVisible = listState.layoutInfo.visibleItemsInfo
+                                .any { it.index == index }
+                            if (!isVisible) {
+                                scope.launch { listState.animateScrollToItemCentered(index) }
                             }
                         }
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.icon_location),
-                        contentDescription = if (language == LanguageManager.LANG_ZH) {
-                            "定位到正在播放"
-                        } else {
-                            "Scroll to playing"
-                        },
-                        colorFilter = ColorFilter.tint(Color.White),
-                        modifier = Modifier.size(36.dp),
-                    )
+                    }
+                },
+                onScrollTop = {
+                    scope.launch { listState.animateScrollToItem(0) }
                 }
-                FloatingActionButton(
-                    onClick = {
-                        scope.launch { listState.animateScrollToItem(0) }
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.icon_up),
-                        contentDescription = if (language == LanguageManager.LANG_ZH) {
-                            "回到顶部"
-                        } else {
-                            "Scroll to top"
-                        },
-                        colorFilter = ColorFilter.tint(Color.White),
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-            }
+            )
         }
 
         if ((selectedTab == "album" && selectedAlbum == null) ||
@@ -1476,6 +1452,154 @@ private fun ProgressSlider(
             fontSize = 12.sp,
             modifier = Modifier.widthIn(min = 36.dp)
         )
+    }
+}
+
+/**
+ * 悬浮按钮簇（定位 + 回到顶部）：两个按钮作为一个整体，
+ * 长按后可在全屏范围内拖动，抬起手指后按簇中心处于屏幕
+ * 左半 / 右半自动吸附到最近的左 / 右边缘，垂直位置保持
+ * 松手时的高度。未拖动时默认停留在左下角（16dp 边距）。
+ *
+ * 外层 [BoxWithConstraints] 铺满父容器且不拦截触摸，
+ * 只有按钮簇本身接收手势，下层列表点击 / 滚动不受影响。
+ */
+@Composable
+private fun DraggableFloatingButtons(
+    language: String,
+    onLocate: () -> Unit,
+    onScrollTop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val parentWidthPx = constraints.maxWidth.toFloat()
+        val parentHeightPx = constraints.maxHeight.toFloat()
+        val edgeMarginPx = with(density) { 16.dp.toPx() }
+
+        var clusterSize by remember { mutableStateOf(IntSize.Zero) }
+        // 簇左上角位置；null = 尚未测量，先用默认左下角摆放。
+        var pos by remember { mutableStateOf<Offset?>(null) }
+        val scope = rememberCoroutineScope()
+
+        // 按钮背景是否完全不透明：默认 / 松手 3 秒后为 50% 透明，
+        // 长按拖动期间不透明，方便看清拖动位置。
+        var opaque by remember { mutableStateOf(false) }
+        var fadeJob by remember { mutableStateOf<Job?>(null) }
+
+        // 松手 3 秒后回到 50% 透明。
+        fun scheduleFade() {
+            fadeJob?.cancel()
+            fadeJob = scope.launch {
+                delay(3000L)
+                opaque = false
+            }
+        }
+
+        fun clampPos(p: Offset): Offset {
+            val w = clusterSize.width.toFloat()
+            val h = clusterSize.height.toFloat()
+            return Offset(
+                p.x.coerceIn(0f, (parentWidthPx - w).coerceAtLeast(0f)),
+                p.y.coerceIn(0f, (parentHeightPx - h).coerceAtLeast(0f))
+            )
+        }
+
+        // 松手后按簇中心在屏幕左半 / 右半吸附到对应边缘，垂直位置不变。
+        fun snapToEdge() {
+            val cur = pos ?: return
+            val w = clusterSize.width.toFloat()
+            val targetX = if (cur.x + w / 2f < parentWidthPx / 2f) 0f
+                else (parentWidthPx - w).coerceAtLeast(0f)
+            scope.launch {
+                animate(cur.x, targetX, animationSpec = tween(durationMillis = 200)) { v, _ ->
+                    pos = clampPos(Offset(v, cur.y))
+                }
+            }
+        }
+
+        val placed = pos != null
+        Column(
+            modifier = Modifier
+                // 未初始化时按默认左下角摆放，初始化后切换为手动定位。
+                .align(if (placed) Alignment.TopStart else Alignment.BottomStart)
+                .padding(if (placed) 0.dp else 16.dp)
+                .onSizeChanged { size ->
+                    clusterSize = size
+                    if (pos == null) {
+                        pos = Offset(
+                            edgeMarginPx,
+                            (parentHeightPx - size.height - edgeMarginPx).coerceAtLeast(0f)
+                        )
+                    }
+                }
+                .offset {
+                    val p = pos
+                    if (p == null) IntOffset.Zero
+                    else IntOffset(p.x.roundToInt(), p.y.roundToInt())
+                }
+                .pointerInput(parentWidthPx, parentHeightPx) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            fadeJob?.cancel()
+                            opaque = true
+                        },
+                        onDragEnd = {
+                            snapToEdge()
+                            scheduleFade()
+                        },
+                        onDragCancel = {
+                            snapToEdge()
+                            scheduleFade()
+                        },
+                        onDrag = { change, amount ->
+                            val cur = pos ?: Offset.Zero
+                            pos = clampPos(Offset(cur.x + amount.x, cur.y + amount.y))
+                            change.consume()
+                        }
+                    )
+                },
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // 默认 / 松手 3 秒后 50% 透明，拖动期间不透明。
+            val fabContainerColor = MaterialTheme.colorScheme.primary.copy(
+                alpha = if (opaque) 1f else 0.5f
+            )
+            FloatingActionButton(
+                onClick = onLocate,
+                containerColor = fabContainerColor,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.icon_location),
+                    contentDescription = if (language == LanguageManager.LANG_ZH) {
+                        "定位到正在播放"
+                    } else {
+                        "Scroll to playing"
+                    },
+                    colorFilter = ColorFilter.tint(Color.White),
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+            FloatingActionButton(
+                onClick = onScrollTop,
+                containerColor = fabContainerColor,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.icon_up),
+                    contentDescription = if (language == LanguageManager.LANG_ZH) {
+                        "回到顶部"
+                    } else {
+                        "Scroll to top"
+                    },
+                    colorFilter = ColorFilter.tint(Color.White),
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+        }
     }
 }
 
