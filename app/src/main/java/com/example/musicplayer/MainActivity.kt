@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -358,7 +359,9 @@ fun YMusicScreen(
                         },
                         onClick = onToggleTheme,
                         iconSize = if (isDark) 20.dp else 24.dp,
-                        iconTint = Color.White
+                        // 白天用深色图标、黑夜用浅色图标（与当前模式相反）。
+                        iconTint = if (isDark) Color.White else Color.Black,
+                        containerColor = Color.Transparent
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     ActionIconButton(
@@ -366,7 +369,8 @@ fun YMusicScreen(
                         contentDescription = if (language == LanguageManager.LANG_ZH) "扫描" else "Scan",
                         onClick = onScanClick,
                         iconSize = 30.dp,
-                        iconTint = Color.White
+                        iconTint = if (isDark) Color.White else Color.Black,
+                        containerColor = Color.Transparent
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     ActionIconButton(
@@ -380,7 +384,8 @@ fun YMusicScreen(
                             }
                         },
                         iconSize = 24.dp,
-                        iconTint = Color.White
+                        iconTint = if (isDark) Color.White else Color.Black,
+                        containerColor = Color.Transparent
                     )
                 }
             }
@@ -763,7 +768,7 @@ fun YMusicScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp, bottom = 8.dp)
+                            .padding(top = 0.dp, bottom = 0.dp)
                             .background(
                                 color = if (isDark) Color(0xFF1F1F1F) else Color(0xFFF0F0F0),
                                 shape = RoundedCornerShape(16.dp)
@@ -1432,7 +1437,15 @@ private fun ProgressSlider(
     }
     val sliderValue = if (durationMs > 0L) displayMs.toFloat() / durationMs else 0f
 
-    Column(modifier = modifier) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = formatDuration(displayMs),
+            fontSize = 12.sp,
+            modifier = Modifier.widthIn(min = 36.dp)
+        )
         CompositionLocalProvider(
             LocalMinimumInteractiveComponentSize provides 24.dp
         ) {
@@ -1451,19 +1464,18 @@ private fun ProgressSlider(
                     }
                     onSeek(targetMs)
                 },
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
                 track = { ThinSliderTrack(it) },
                 thumb = { SliderImageThumb() }
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp, 0.dp, 8.dp, 0.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(formatDuration(displayMs))
-            Text(formatDuration(durationMs))
-        }
+        Text(
+            text = formatDuration(durationMs),
+            fontSize = 12.sp,
+            modifier = Modifier.widthIn(min = 36.dp)
+        )
     }
 }
 
@@ -1542,6 +1554,15 @@ private fun ActionIconButton(
             ButtonDefaults.buttonColors(containerColor = containerColor)
         } else {
             ButtonDefaults.buttonColors()
+        },
+        // 完全透明背景时按压阴影也归零，避免按下时出现底色/投影。
+        elevation = if (containerColor == Color.Transparent) {
+            ButtonDefaults.buttonElevation(
+                defaultElevation = 0.dp,
+                pressedElevation = 0.dp
+            )
+        } else {
+            null
         }
     ) {
         Image(
