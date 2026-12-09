@@ -917,14 +917,18 @@ fun YMusicScreen(
                 }
 
                 item {
+                    // 与正在播放卡片一致的背景样式，去掉外边框。
                     OutlinedTextField(
                         value = searchText,
                         onValueChange = onSearchChange,
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
                         placeholder = { Text(if (language == LanguageManager.LANG_ZH) "搜索歌曲 / 歌手 / 专辑" else "Search song / artist / album") },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = if (isDark) Color(0x001F1F1F) else Color(0x00F0F0F0),
+                            unfocusedContainerColor = if (isDark) Color(0x001F1F1F) else Color(0x00F0F0F0)
                         )
                     )
                 }
