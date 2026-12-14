@@ -1,6 +1,7 @@
 package com.example.musicplayer
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -23,6 +24,7 @@ import androidx.activity.viewModels
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +32,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -54,15 +57,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
@@ -90,9 +93,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -120,15 +125,22 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * 主 LazyColumn 中列表行上方固定头部项的数量
- * （设置面板、正在播放卡片、标签页、搜索框、进度条、播放控制、列表标题）。
+ * （设置面板、正在播放卡片、进度条+播放控制、吸顶标签页+搜索框、列表标题）。
  * 列表行从这个下标开始，滚动定位逻辑依赖该值；
- * 在列表内容上方增删 `item { ... }` 块时需同步更新。
+ * 在列表内容上方增删 `item { ... }` / `stickyHeader { ... }` 块时需同步更新。
  */
-private const val LIST_HEADER_ITEM_COUNT = 7
+private const val LIST_HEADER_ITEM_COUNT = 5
+
+/**
+ * 四个主标签页的固定顺序（全部 → 收藏 → 专辑 → 歌手），
+ * 列表左右滑动按此顺序前后切换。
+ */
+private val MAIN_TAB_ORDER = listOf("all", "favorite", "album", "artist")
 
 /**
  * 平滑滚动使 [index] 对应的条目最终停在视口垂直居中的位置。
@@ -144,11 +156,29 @@ private suspend fun LazyListState.animateScrollToItemCentered(index: Int) {
 }
 
 /**
+ * 空列表占位：与主列表视口等高，居中显示提示文字。
+ * 撑满一屏是为了保证吸顶块下方仍有足够的可滚动内容——
+ * 从别的标签页滚到深处后切到空标签页时，滚动位置不会被钳回 0
+ * （即不会跳回整个布局顶部露出头部卡片）。
+ */
+@Composable
+private fun EmptyListPlaceholder(text: String, listHeightPx: Int) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(with(LocalDensity.current) { listHeightPx.toDp() }),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
  * 应用主界面：顶部标题栏 + 设置面板 + 正在播放卡片 + 标签页 + 搜索框 +
  * 播放控制 + 歌曲列表，以及悬浮按钮和加载遮罩。
  * 状态以参数注入（收集自 ViewModel 的 StateFlow），用户操作以 on* 回调上抛。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun YMusicScreen(
     songs: List<Song>,
@@ -223,6 +253,7 @@ fun YMusicScreen(
     var localVolume by remember { mutableStateOf(volume) }           // 音量滑块的本地即时值
 
     val listState = rememberLazyListState()                           // 主列表的滚动状态
+    var listHeightPx by remember { mutableStateOf(0) }                // 主列表视口高度（px），空列表占位用
     val scope = rememberCoroutineScope()                              // 协程作用域，用于启动滚动动画
     var scrollToAlbum by remember { mutableStateOf<String?>(null) }  // 从专辑详情返回时需要滚动定位的专辑名
     var scrollToArtist by remember { mutableStateOf<String?>(null) } // 从歌手详情返回时需要滚动定位的歌手名
@@ -257,6 +288,17 @@ fun YMusicScreen(
     // 正在播放行的背景高亮色（主题色半透明，深色模式下更浓）。
     val playingHighlight =
         MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
+
+    // 切换到某个主标签页：同时清掉专辑/歌手详情层级与搜索词（与点击标签页一致）。
+    // 用 rememberUpdatedState 包一层，保证常驻的手势检测协程始终调用到最新版本。
+    val selectMainTab = { tab: String ->
+        selectedTab = tab
+        selectedAlbum = null
+        selectedArtist = null
+        onSearchChange("")
+    }
+    val latestSelectMainTab by rememberUpdatedState(selectMainTab)
+    val latestTab by rememberUpdatedState(selectedTab)
 
     // 用 remember 缓存派生列表：频繁的重组（如进度每 500ms 更新一次）
     // 不会在滚动时每一帧都重跑这些 filter/map 分配。
@@ -510,6 +552,44 @@ fun YMusicScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .onSizeChanged { listHeightPx = it.height }
+                    .pointerInput(Unit) {
+                        // 左右滑动列表切换主标签页：累计水平位移超过阈值（缓慢长滑）
+                        // 或松手速度够快（甩动）都算切换；垂直滚动不受影响。
+                        val swipeThresholdPx = 80.dp.toPx()
+                        val flingVelocityPx = 800.dp.toPx() // px/s
+                        var totalDrag = 0f
+                        val tracker = VelocityTracker()
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                totalDrag = 0f
+                                tracker.resetTracking()
+                            },
+                            onDragEnd = {
+                                val vx = tracker.calculateVelocity().x
+                                val distance = abs(totalDrag)
+                                if (distance >= swipeThresholdPx || abs(vx) >= flingVelocityPx) {
+                                    // 手指左滑（位移/速度为负）切到右侧的下一个标签页，右滑反之。
+                                    val forward = if (distance >= swipeThresholdPx) {
+                                        totalDrag < 0
+                                    } else {
+                                        vx < 0
+                                    }
+                                    val index = MAIN_TAB_ORDER.indexOf(latestTab)
+                                    val target = index + if (forward) 1 else -1
+                                    if (index >= 0 && target in MAIN_TAB_ORDER.indices) {
+                                        latestSelectMainTab(MAIN_TAB_ORDER[target])
+                                    }
+                                }
+                            },
+                            onDragCancel = { totalDrag = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                totalDrag += dragAmount
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                            }
+                        )
+                    }
             ) {
                 item {
                     if (showSettings) {
@@ -917,74 +997,92 @@ fun YMusicScreen(
                     }
                 }
 
-                item {
-                    // 固定一行显示四个标签页按钮并平分宽度，不随语言文字长短换行。
-                    Row(
+                stickyHeader {
+                    // 吸顶块：标签页 + 搜索框一起固定。上滑时上方卡片先滚出屏幕，
+                    // 当标签页到达列表顶部后整块钉住不动，之后只有下方音乐列表继续滚动。
+                    // 必须画不透明背景（与页面背景同色），否则列表行会从块下方露出。
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .background(MaterialTheme.colorScheme.background)
                     ) {
-                        TabButton(
-                            text = if (language == LanguageManager.LANG_ZH) "全部" else "All",
-                            selected = selectedTab == "all",
-                            onClick = { selectedTab = "all"; onSearchChange("") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TabButton(
-                            text = if (language == LanguageManager.LANG_ZH) "收藏" else "Favorites",
-                            selected = selectedTab == "favorite",
-                            onClick = { selectedTab = "favorite"; onSearchChange("") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TabButton(
-                            text = if (language == LanguageManager.LANG_ZH) "专辑" else "Albums",
-                            selected = selectedTab == "album",
-                            onClick = {
-                                selectedTab = "album"; selectedAlbum = null; onSearchChange("")
+                        // 固定一行显示四个标签页按钮并平分宽度，不随语言文字长短换行。
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TabButton(
+                                text = if (language == LanguageManager.LANG_ZH) "全部" else "All",
+                                selected = selectedTab == "all",
+                                onClick = { selectMainTab("all") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TabButton(
+                                text = if (language == LanguageManager.LANG_ZH) "收藏" else "Favorites",
+                                selected = selectedTab == "favorite",
+                                onClick = { selectMainTab("favorite") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TabButton(
+                                text = if (language == LanguageManager.LANG_ZH) "专辑" else "Albums",
+                                selected = selectedTab == "album",
+                                onClick = { selectMainTab("album") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TabButton(
+                                text = if (language == LanguageManager.LANG_ZH) "歌手" else "Artists",
+                                selected = selectedTab == "artist",
+                                onClick = { selectMainTab("artist") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        // 搜索框：用 BasicTextField 自绘（固定 42dp 高、文字垂直居中）。
+                        // M3 OutlinedTextField 自带上下各 16dp 内边距（24dp 文字 = 默认
+                        // 56dp 高），强制压到 42dp 时文字下半部分会被裁掉且内边距无参可调，
+                        // 故改为这里完全自绘；背景仍与正在播放卡片样式一致。
+                        BasicTextField(
+                            value = searchText,
+                            onValueChange = { text ->
+                                // 不接受换行符，最多 15 个字符。
+                                val sanitized = text.filterNot { it == '\n' || it == '\r' }
+                                onSearchChange(sanitized.take(15))
                             },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TabButton(
-                            text = if (language == LanguageManager.LANG_ZH) "歌手" else "Artists",
-                            selected = selectedTab == "artist",
-                            onClick = {
-                                selectedTab = "artist"; selectedArtist = null; onSearchChange("")
-                            },
-                            modifier = Modifier.weight(1f)
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                // 默认约 56dp，压到 42dp（-25%）以缩小吸顶块占用的竖向空间。
+                                .height(42.dp)
+                                .background(
+                                    color = if (isDark) Color(0xFF1F1F1F) else Color(0xFFF0F0F0),
+                                    shape = RoundedCornerShape(21.dp)
+                                )
+                                .onGloballyPositioned { searchFieldCoords = it },
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (searchText.isEmpty()) {
+                                        Text(
+                                            if (language == LanguageManager.LANG_ZH) "搜索歌曲 / 歌手 / 专辑"
+                                            else "Search song / artist / album",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
                         )
                     }
-                }
-
-                item {
-                    // 与正在播放卡片一致的背景样式，去掉外边框。
-                    // 背景用 Modifier.background 自绘而不是 *ContainerColor：
-                    // Material3 的 TextField 内部对 ContainerColor 用 animateColorAsState
-                    // 做颜色过渡动画，切换白天黑夜时会慢半拍；自绘背景则瞬时切换。
-                    OutlinedTextField(
-                        value = searchText,
-                        onValueChange = { text ->
-                            // 不接受换行符，最多 15 个字符。
-                            val sanitized = text.filterNot { it == '\n' || it == '\r' }
-                            onSearchChange(sanitized.take(15))
-                        },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                color = if (isDark) Color(0xFF1F1F1F) else Color(0xFFF0F0F0),
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .onGloballyPositioned { searchFieldCoords = it },
-                        shape = RoundedCornerShape(16.dp),
-                        placeholder = { Text(if (language == LanguageManager.LANG_ZH) "搜索歌曲 / 歌手 / 专辑" else "Search song / artist / album") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent
-                        )
-                    )
                 }
 
                 item {
@@ -1055,36 +1153,54 @@ fun YMusicScreen(
                     }
 
                     !isSearching && selectedTab == "album" && selectedAlbum == null -> {
-                        items(albums, key = { it.name }) { album ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                                    .clickable { selectedAlbum = album.name },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(album.name)
-                                    Text(album.artist)
+                        if (albums.isEmpty()) {
+                            item(key = "empty-albums-placeholder") {
+                                EmptyListPlaceholder(
+                                    text = if (language == LanguageManager.LANG_ZH) "暂无专辑" else "No albums yet",
+                                    listHeightPx = listHeightPx
+                                )
+                            }
+                        } else {
+                            items(albums, key = { it.name }) { album ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                        .clickable { selectedAlbum = album.name },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(album.name)
+                                        Text(album.artist)
+                                    }
+                                    Text("${album.count} ${if (language == LanguageManager.LANG_ZH) "首" else "songs"}")
                                 }
-                                Text("${album.count} ${if (language == LanguageManager.LANG_ZH) "首" else "songs"}")
                             }
                         }
                     }
 
                     !isSearching && selectedTab == "artist" && selectedArtist == null -> {
-                        items(artists, key = { it.name }) { artist ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                                    .clickable { selectedArtist = artist.name },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(artist.name)
-                                Text("${artist.count} ${if (language == LanguageManager.LANG_ZH) "首" else "tracks"}")
+                        if (artists.isEmpty()) {
+                            item(key = "empty-artists-placeholder") {
+                                EmptyListPlaceholder(
+                                    text = if (language == LanguageManager.LANG_ZH) "暂无歌手" else "No artists yet",
+                                    listHeightPx = listHeightPx
+                                )
+                            }
+                        } else {
+                            items(artists, key = { it.name }) { artist ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                        .clickable { selectedArtist = artist.name },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(artist.name)
+                                    Text("${artist.count} ${if (language == LanguageManager.LANG_ZH) "首" else "tracks"}")
+                                }
                             }
                         }
                     }
@@ -1117,53 +1233,62 @@ fun YMusicScreen(
                     }
 
                     else -> {
-                        items(
-                            listToShow,
-                            key = { song ->
-                                // 伪「打开专辑/歌手」行的 id 为 -1；给它们不会与
-                                // 真实歌曲 id 冲突的稳定 key。
-                                if (song.id == -1L) "fake-${song.title}-${song.album}" else song.id
-                            }
-                        ) { song ->
-                            if (song.id == -1L) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp)
-                                        .clickable {
-                                            if (selectedTab == "album") selectedAlbum = song.album
-                                            if (selectedTab == "artist") selectedArtist =
-                                                song.artist
-                                        },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(song.title)
-                                        Text(song.artist)
-                                    }
-                                    Text(if (language == LanguageManager.LANG_ZH) "查看" else "Open")
-                                }
-                            } else {
-                                SongRow(
-                                    song = song,
-                                    isPlaying = song.id == currentSong?.id,
-                                    isDark = isDark,
-                                    language = language,
-                                    showPath = showPath,
-                                    showAlbumArt = showAlbumArt,
-                                    isFavorite = favoriteIds.contains(song.id),
-                                    playingHighlight = playingHighlight,
-                                    addToPlaylistName = selectedPlaylistName,
-                                    onSongClick = { onSongClick(song, listToShow) },
-                                    onToggleFavorite = { onToggleFavorite(song) },
-                                    onAddToPlaylist = {
-                                        onAddToPlaylist(
-                                            selectedPlaylistName!!,
-                                            song
-                                        )
-                                    }
+                        if (listToShow.isEmpty()) {
+                            item(key = "empty-list-placeholder") {
+                                EmptyListPlaceholder(
+                                    text = if (language == LanguageManager.LANG_ZH) "暂无歌曲" else "No songs yet",
+                                    listHeightPx = listHeightPx
                                 )
+                            }
+                        } else {
+                            items(
+                                listToShow,
+                                key = { song ->
+                                    // 伪「打开专辑/歌手」行的 id 为 -1；给它们不会与
+                                    // 真实歌曲 id 冲突的稳定 key。
+                                    if (song.id == -1L) "fake-${song.title}-${song.album}" else song.id
+                                }
+                            ) { song ->
+                                if (song.id == -1L) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp)
+                                            .clickable {
+                                                if (selectedTab == "album") selectedAlbum = song.album
+                                                if (selectedTab == "artist") selectedArtist =
+                                                    song.artist
+                                            },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(song.title)
+                                            Text(song.artist)
+                                        }
+                                        Text(if (language == LanguageManager.LANG_ZH) "查看" else "Open")
+                                    }
+                                } else {
+                                    SongRow(
+                                        song = song,
+                                        isPlaying = song.id == currentSong?.id,
+                                        isDark = isDark,
+                                        language = language,
+                                        showPath = showPath,
+                                        showAlbumArt = showAlbumArt,
+                                        isFavorite = favoriteIds.contains(song.id),
+                                        playingHighlight = playingHighlight,
+                                        addToPlaylistName = selectedPlaylistName,
+                                        onSongClick = { onSongClick(song, listToShow) },
+                                        onToggleFavorite = { onToggleFavorite(song) },
+                                        onAddToPlaylist = {
+                                            onAddToPlaylist(
+                                                selectedPlaylistName!!,
+                                                song
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1522,6 +1647,7 @@ private fun ProgressSlider(
  * 外层 [BoxWithConstraints] 铺满父容器且不拦截触摸，
  * 只有按钮簇本身接收手势，下层列表点击 / 滚动不受影响。
  */
+@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 private fun DraggableFloatingButtons(
     language: String,
