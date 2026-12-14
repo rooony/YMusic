@@ -1005,12 +1005,13 @@ fun YMusicScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.background)
+                            .padding(0.dp, 0.dp, 0.dp, 4.dp)
                     ) {
                         // 固定一行显示四个标签页按钮并平分宽度，不随语言文字长短换行。
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             TabButton(
@@ -1089,7 +1090,7 @@ fun YMusicScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 12.dp, bottom = 4.dp),
+                            .padding(top = 8.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val isBackableDetail = !isSearching && (
