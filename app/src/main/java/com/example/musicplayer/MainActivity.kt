@@ -101,10 +101,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Brush.Companion.radialGradient
+import androidx.compose.ui.graphics.Brush.Companion.sweepGradient
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -137,7 +141,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * 主 LazyColumn 中列表行上方固定头部项的数量
@@ -1279,7 +1287,8 @@ fun YMusicScreen(
                             exit = slideOutVertically(
                                 tween(SETTINGS_SHEET_ANIM_DURATION_MS)
                             ) { it }
-                        )
+                        ),
+                    themeColor = themeColor
                 )
             }
         }
@@ -1349,6 +1358,7 @@ private fun SettingsSheet(
     showPath: Boolean,
     playingAnimationMode: String,
     showPlayingAnimation: Boolean,
+    themeColor: Int,
     musicFolders: List<String>,
     excludedFolders: List<String>,
     musicFoldersExpanded: Boolean,
@@ -1367,6 +1377,8 @@ private fun SettingsSheet(
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // 「色盘」弹窗是否显示：确认后把在色盘上滑选的颜色应用为主题色。
+        var showColorWheelDialog by remember { mutableStateOf(false) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1476,6 +1488,38 @@ private fun SettingsSheet(
                             .clickable { onSetThemeColor(color) }
                     )
                 }
+                // 「色盘」按钮：样式与前面的主题色块一致（同尺寸的圆角小方块），
+                // 用主题色渐变填充以区别于纯色块，点击打开色盘弹窗滑动自定义选色。
+                Box(
+                    modifier = Modifier
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFFEF4444),
+                                    Color(0xFFF59E0B),
+                                    Color(0xFF10B981),
+                                    Color(0xFF06B6D4),
+                                    Color(0xFF4F46E5)
+                                )
+                            ),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .padding(12.dp)
+                        .clickable { showColorWheelDialog = true }
+                )
+            }
+
+            // 色盘弹窗：「确定」应用滑选颜色，「取消」或点击弹窗外部仅关闭。
+            if (showColorWheelDialog) {
+                ColorWheelDialog(
+                    language = language,
+                    initialColor = themeColor,
+                    onConfirm = { color ->
+                        onSetThemeColor(color)
+                        showColorWheelDialog = false
+                    },
+                    onDismiss = { showColorWheelDialog = false }
+                )
             }
 
             Row(
@@ -1599,6 +1643,152 @@ private fun SettingsSheet(
             }
         }
     }
+}
+
+/**
+ * 色盘弹窗：圆形 HSV 色盘，手指按下即在触摸点取色，滑动时指示圈实时跟随；
+ * 点「确定」通过 [onConfirm] 应用所选颜色，点「取消」或弹窗外部仅关闭。
+ *
+ * 标题行中间有当前所选颜色的预览色块：与标题文字中线对齐、在弹窗内水平居中，
+ * 宽高与设置页「主题色」里的色块一致。
+ *
+ * 色盘圆周方向铺开色相（0°~360°），圆心到边缘为饱和度（圆心白、边缘纯色），明度固定为 1；
+ * 初始指示圈位置由当前主题色反推。
+ */
+@Composable
+private fun ColorWheelDialog(
+    language: String,
+    initialColor: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    // 初始色相 / 饱和度由当前主题色换算而来。
+    val initialHsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(initialColor, initialHsv)
+    var hue by remember { mutableStateOf(initialHsv[0]) }
+    var saturation by remember { mutableStateOf(initialHsv[1]) }
+    val selectedColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, 1f)))
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            // 标题行占满弹窗内容宽度，预览色块才能在弹窗内水平居中。
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Text(if (language == LanguageManager.LANG_ZH) "色盘" else "Color wheel",
+                        fontSize = 18.sp)
+                // 当前所选颜色的预览：与标题文字中线对齐（垂直居中），并在弹窗内水平居中；
+                // 构造与「主题色」里的色块相同（12dp 内边距撑起的 6dp 圆角小方块），宽高一致。
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(selectedColor, RoundedCornerShape(6.dp))
+                        .padding(12.dp)
+                )
+            }
+        },
+        text = {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Canvas(
+                    modifier = Modifier
+                        .size(240.dp)
+                        .pointerInput(Unit) {
+                            val wheelCenter = Offset(size.width / 2f, size.height / 2f)
+                            val wheelRadius = size.width / 2f
+                            // 在色盘上取色：由触摸点换算并更新色相 / 饱和度。
+                            fun pickColorAt(position: Offset) {
+                                colorWheelHueSaturationAt(position, wheelCenter, wheelRadius).let {
+                                    hue = it.first
+                                    saturation = it.second
+                                }
+                            }
+                            // 用手写事件循环而不用 detectDragGestures：detectDragGestures 必须等
+                            // 拖动越过触摸阈值才开始，这里按下即取色，滑动时指示圈实时跟随。
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                down.consume()
+                                pickColorAt(down.position)
+                                while (true) {
+                                    val change = awaitPointerEvent().changes
+                                        .firstOrNull { it.id == down.id } ?: break
+                                    if (change.isConsumed) break
+                                    change.consume()
+                                    pickColorAt(change.position)
+                                    if (!change.pressed) break
+                                }
+                            }
+                        }
+                ) {
+                    val wheelRadius = size.minDimension / 2f
+                    // 色环：沿圆周依次铺开红→黄→绿→青→蓝→洋红→红，首尾相接。
+                    drawCircle(
+                        brush = sweepGradient(
+                            listOf(
+                                Color(0xFFFF0000),
+                                Color(0xFFFFFF00),
+                                Color(0xFF00FF00),
+                                Color(0xFF00FFFF),
+                                Color(0xFF0000FF),
+                                Color(0xFFFF00FF),
+                                Color(0xFFFF0000)
+                            )
+                        ),
+                        radius = wheelRadius
+                    )
+                    // 再叠加白色（圆心不透明 → 边缘透明）的径向渐变：
+                    // 同一半径处为同一色相，饱和度随半径从 0 渐变到 1。
+                    drawCircle(
+                        brush = radialGradient(listOf(Color.White, Color.White.copy(alpha = 0f))),
+                        radius = wheelRadius
+                    )
+                    // 选取指示圈：深色外圈 + 白环保证在任何底色上都清晰可辨。
+                    val angleRad = Math.toRadians(hue.toDouble())
+                    val thumbCenter = Offset(
+                        center.x + (cos(angleRad) * saturation * wheelRadius).toFloat(),
+                        center.y + (sin(angleRad) * saturation * wheelRadius).toFloat()
+                    )
+                    val thumbRadius = 10.dp.toPx()
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.45f),
+                        radius = thumbRadius + 4.dp.toPx(),
+                        center = thumbCenter
+                    )
+                    drawCircle(color = selectedColor, radius = thumbRadius, center = thumbCenter)
+                    drawCircle(
+                        color = Color.White,
+                        radius = thumbRadius,
+                        center = thumbCenter,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selectedColor.toArgb()) }) {
+                Text(if (language == LanguageManager.LANG_ZH) "确定" else "OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (language == LanguageManager.LANG_ZH) "取消" else "Cancel")
+            }
+        }
+    )
+}
+
+/**
+ * 把色盘上的触摸点换算为（色相，饱和度）：
+ * 触摸点相对圆心的角度 → 色相（0°~360°），离圆心的距离与半径之比 → 饱和度（0~1，超出按边界截断）。
+ */
+private fun colorWheelHueSaturationAt(
+    position: Offset,
+    center: Offset,
+    radius: Float
+): Pair<Float, Float> {
+    val dx = position.x - center.x
+    val dy = position.y - center.y
+    val saturation = (sqrt(dx * dx + dy * dy) / radius).coerceIn(0f, 1f)
+    val hue = (Math.toDegrees(atan2(dy, dx).toDouble()).toFloat() + 360f) % 360f
+    return hue to saturation
 }
 
 /**
@@ -2577,7 +2767,7 @@ class MainActivity : ComponentActivity() {
         if (isBound) return
         val intent = Intent(this, MusicService::class.java)
         ContextCompat.startForegroundService(this, intent)
-        isBound = bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        isBound = bindService(intent, serviceConnection, BIND_AUTO_CREATE)
     }
 
     /** 检查是否已持有音频读取权限。 */
