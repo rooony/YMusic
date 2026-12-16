@@ -92,8 +92,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -603,16 +603,16 @@ fun YMusicScreen(
                                 )
                                 .padding(16.dp)
                         ) {
-                            Text(if (language == LanguageManager.LANG_ZH) "音量" else "Volume")
-                            Slider(
-                                value = localVolume,
-                                onValueChange = {
-                                    localVolume = it
-                                    onSetVolume(it)
-                                },
-                                track = { ThinSliderTrack(it) },
-                                thumb = { SliderImageThumb() }
-                            )
+//                            Text(if (language == LanguageManager.LANG_ZH) "音量" else "Volume")
+//                            Slider(
+//                                value = localVolume,
+//                                onValueChange = {
+//                                    localVolume = it
+//                                    onSetVolume(it)
+//                                },
+//                                track = { ThinSliderTrack(it) },
+//                                thumb = { SliderImageThumb() }
+//                            )
 
                             Text(if (language == LanguageManager.LANG_ZH) "自动播放" else "Auto play")
                             Button(onClick = { onSetAutoPlay(!autoPlay) }) {
@@ -621,7 +621,8 @@ fun YMusicScreen(
                                         if (language == LanguageManager.LANG_ZH) "关闭自动播放" else "Turn off autoplay"
                                     } else {
                                         if (language == LanguageManager.LANG_ZH) "开启自动播放" else "Turn on autoplay"
-                                    }
+                                    },
+                                    color = if (isDark) Color.White else Color.White,
                                 )
                             }
 
@@ -632,7 +633,8 @@ fun YMusicScreen(
                                         if (language == LanguageManager.LANG_ZH) "隐藏专辑图片" else "Hide album art"
                                     } else {
                                         if (language == LanguageManager.LANG_ZH) "显示专辑图片" else "Show album art"
-                                    }
+                                    },
+                                    color = if (isDark) Color.White else Color.White,
                                 )
                             }
 
@@ -643,7 +645,8 @@ fun YMusicScreen(
                                         if (language == LanguageManager.LANG_ZH) "隐藏歌曲路径" else "Hide song path"
                                     } else {
                                         if (language == LanguageManager.LANG_ZH) "显示歌曲路径" else "Show song path"
-                                    }
+                                    },
+                                    color = if (isDark) Color.White else Color.White,
                                 )
                             }
 
@@ -660,7 +663,8 @@ fun YMusicScreen(
                                         if (language == LanguageManager.LANG_ZH) "当前：GIF（点击切换为帧动画）" else "Current: GIF (tap for frame animation)"
                                     } else {
                                         if (language == LanguageManager.LANG_ZH) "当前：帧动画（点击切换为GIF）" else "Current: frame animation (tap for GIF)"
-                                    }
+                                    },
+                                    color = if (isDark) Color.White else Color.White,
                                 )
                             }
 
@@ -671,7 +675,8 @@ fun YMusicScreen(
                                         if (language == LanguageManager.LANG_ZH) "隐藏动画" else "Hide animation"
                                     } else {
                                         if (language == LanguageManager.LANG_ZH) "显示动画" else "Show animation"
-                                    }
+                                    },
+                                    color = if (isDark) Color.White else Color.White,
                                 )
                             }
 
@@ -702,12 +707,14 @@ fun YMusicScreen(
                             ) {
                                 Button(onClick = { onLanguageChange(LanguageManager.LANG_ZH) }) {
                                     Text(
-                                        "中文"
+                                        "中文",
+                                        color = if (isDark) Color.White else Color.White,
                                     )
                                 }
                                 Button(onClick = { onLanguageChange(LanguageManager.LANG_EN) }) {
                                     Text(
-                                        "English"
+                                        "English",
+                                        color = if (isDark) Color.White else Color.White,
                                     )
                                 }
                             }
@@ -1256,7 +1263,8 @@ fun YMusicScreen(
                                             .fillMaxWidth()
                                             .padding(vertical = 8.dp)
                                             .clickable {
-                                                if (selectedTab == "album") selectedAlbum = song.album
+                                                if (selectedTab == "album") selectedAlbum =
+                                                    song.album
                                                 if (selectedTab == "artist") selectedArtist =
                                                     song.artist
                                             },
