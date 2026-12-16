@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -148,7 +149,10 @@ import kotlin.math.roundToInt
 private const val LIST_HEADER_ITEM_COUNT = 4
 
 /** 设置弹窗高度上限占屏幕高度的比例：上方留出的遮罩区域用于点击关闭弹窗。 */
-private const val SETTINGS_SHEET_MAX_HEIGHT_FRACTION = 0.85f
+private const val SETTINGS_SHEET_MAX_HEIGHT_FRACTION = 0.5f
+
+/** 设置弹窗内按钮的高度占 Material 默认按钮高度（40dp）的比例。 */
+private const val SETTINGS_BUTTON_HEIGHT_FRACTION = 0.8f
 
 /** 设置弹窗遮罩淡入淡出、面板滑入滑出的动画时长（毫秒）。 */
 private const val SETTINGS_SHEET_ANIM_DURATION_MS = 250
@@ -1310,7 +1314,7 @@ private fun SettingsSheet(
 //            )
 
             Text(if (language == LanguageManager.LANG_ZH) "自动播放" else "Auto play")
-            Button(onClick = { onSetAutoPlay(!autoPlay) }) {
+            SettingsButton(onClick = { onSetAutoPlay(!autoPlay) }) {
                 Text(
                     if (autoPlay) {
                         if (language == LanguageManager.LANG_ZH) "关闭自动播放" else "Turn off autoplay"
@@ -1322,7 +1326,7 @@ private fun SettingsSheet(
             }
 
             Text(if (language == LanguageManager.LANG_ZH) "专辑图片" else "Album art")
-            Button(onClick = { onSetShowAlbumArt(!showAlbumArt) }) {
+            SettingsButton(onClick = { onSetShowAlbumArt(!showAlbumArt) }) {
                 Text(
                     if (showAlbumArt) {
                         if (language == LanguageManager.LANG_ZH) "隐藏专辑图片" else "Hide album art"
@@ -1334,7 +1338,7 @@ private fun SettingsSheet(
             }
 
             Text(if (language == LanguageManager.LANG_ZH) "歌曲路径" else "Song path")
-            Button(onClick = { onSetShowPath(!showPath) }) {
+            SettingsButton(onClick = { onSetShowPath(!showPath) }) {
                 Text(
                     if (showPath) {
                         if (language == LanguageManager.LANG_ZH) "隐藏歌曲路径" else "Hide song path"
@@ -1346,7 +1350,7 @@ private fun SettingsSheet(
             }
 
             Text(if (language == LanguageManager.LANG_ZH) "播放动画" else "Playing animation")
-            Button(
+            SettingsButton(
                 onClick = {
                     onSetPlayingAnimationMode(
                         if (playingAnimationMode == "gif") "frame" else "gif"
@@ -1364,7 +1368,7 @@ private fun SettingsSheet(
             }
 
             Text(if (language == LanguageManager.LANG_ZH) "动画显示" else "Show animation")
-            Button(onClick = { onSetShowPlayingAnimation(!showPlayingAnimation) }) {
+            SettingsButton(onClick = { onSetShowPlayingAnimation(!showPlayingAnimation) }) {
                 Text(
                     if (showPlayingAnimation) {
                         if (language == LanguageManager.LANG_ZH) "隐藏动画" else "Hide animation"
@@ -1400,13 +1404,13 @@ private fun SettingsSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                Button(onClick = { onLanguageChange(LanguageManager.LANG_ZH) }) {
+                SettingsButton(onClick = { onLanguageChange(LanguageManager.LANG_ZH) }) {
                     Text(
                         "中文",
                         color = if (isDark) Color.White else Color.White,
                     )
                 }
-                Button(onClick = { onLanguageChange(LanguageManager.LANG_EN) }) {
+                SettingsButton(onClick = { onLanguageChange(LanguageManager.LANG_EN) }) {
                     Text(
                         "English",
                         color = if (isDark) Color.White else Color.White,
@@ -1455,7 +1459,9 @@ private fun SettingsSheet(
                                 ActionIconButton(
                                     drawableRes = R.drawable.icon_remove,
                                     contentDescription = if (language == LanguageManager.LANG_ZH) "删除" else "Remove",
-                                    onClick = { onAddExcludedFolder(folder) }
+                                    onClick = { onAddExcludedFolder(folder) },
+                                    buttonSize = 28.dp,
+                                    iconSize = 20.dp,
                                 )
                             }
                         }
@@ -1503,9 +1509,10 @@ private fun SettingsSheet(
                                 )
                                 ActionIconButton(
                                     drawableRes = R.drawable.icon_add,
-                                    iconSize = 18.dp,
                                     contentDescription = if (language == LanguageManager.LANG_ZH) "添加" else "Add",
-                                    onClick = { onRemoveExcludedFolder(folder) }
+                                    onClick = { onRemoveExcludedFolder(folder) },
+                                    buttonSize =28.dp,
+                                    iconSize = 14.dp
                                 )
                             }
                         }
@@ -1513,6 +1520,36 @@ private fun SettingsSheet(
                 }
             }
         }
+    }
+}
+
+/**
+ * 设置弹窗内的按钮：高度为 Material 默认按钮高度（[ButtonDefaults.MinHeight]，40dp）的
+ * [SETTINGS_BUTTON_HEIGHT_FRACTION]；文字上下内边距同步缩小，使文字仍垂直居中。
+ *
+ * 按钮的占位高度保持 40dp（即默认按钮的可见高度），所以它与上下内容的间距不变。
+ * 文字放不下而换行时，按钮高度随内容增加。
+ */
+@Composable
+private fun SettingsButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    CompositionLocalProvider(
+        // Material 按钮默认占位 48dp（最小触控区域），这里把占位改为 40dp 的默认按钮高度。
+        LocalMinimumInteractiveComponentSize provides ButtonDefaults.MinHeight
+    ) {
+        Button(
+            onClick = onClick,
+            // 指定最小高度后，按钮自带的 40dp 默认最小高度不再生效，高度由内容决定（至少 32dp）。
+            modifier = modifier.heightIn(
+                min = ButtonDefaults.MinHeight * SETTINGS_BUTTON_HEIGHT_FRACTION
+            ),
+            // 默认上下内边距为 8dp，这里减为 6dp，即 (32dp - 20sp 行高) / 2。
+            contentPadding = PaddingValues(start = 24.dp, top = 6.dp, end = 24.dp, bottom = 6.dp),
+            content = content
+        )
     }
 }
 
