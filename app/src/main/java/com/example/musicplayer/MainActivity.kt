@@ -148,6 +148,12 @@ import kotlin.math.roundToInt
  */
 private const val LIST_HEADER_ITEM_COUNT = 4
 
+/**
+ * 主 LazyColumn 中吸顶块（标签页 + 搜索框）的下标：正在播放卡片、播放控制两个 item 之后。
+ * 「吸顶块位于列表顶部」的滚动位置以它表示，进入专辑 / 歌手详情时用来到位。
+ */
+private const val LIST_STICKY_HEADER_INDEX = 2
+
 /** 设置弹窗高度上限占屏幕高度的比例：上方留出的遮罩区域用于点击关闭弹窗。 */
 private const val SETTINGS_SHEET_MAX_HEIGHT_FRACTION = 0.5f
 
@@ -177,6 +183,22 @@ private suspend fun LazyListState.animateScrollToItemCentered(index: Int) {
 }
 
 /**
+ * 请求主列表在下一次布局时把下标为 [index] 的列表行排在列表区的第一行
+ * （紧贴吸顶块下方），不播放滚动动画。
+ *
+ * 若直接以该行作为视口起点，它会被吸顶块盖住，所以起点要上移一个吸顶块的高度。
+ * 这里把起点偏移写成负的吸顶块高度：布局时起点偏移为负，会依次回补上方各行的高度，
+ * 最终该行正好落在吸顶块下沿。吸顶块高度取自最近一次布局。
+ */
+private fun LazyListState.requestRowAtListTop(index: Int) {
+    val stickyHeaderHeight = layoutInfo.visibleItemsInfo
+        .firstOrNull { it.index == LIST_STICKY_HEADER_INDEX }
+        ?.size
+        ?: 0
+    requestScrollToItem(index, -stickyHeaderHeight)
+}
+
+/**
  * 空列表占位：与主列表视口等高，居中显示提示文字。
  * 撑满一屏是为了保证吸顶块下方仍有足够的可滚动内容——
  * 从别的标签页滚到深处后切到空标签页时，滚动位置不会被钳回 0
@@ -193,6 +215,14 @@ private fun EmptyListPlaceholder(text: String, listHeightPx: Int) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/**
+ * 专辑 / 歌手详情歌曲列表的底部占位高度记录。
+ *
+ * @property key 所属详情的标识（见 [YMusicScreen] 中的 detailListKey）
+ * @property heightPx 占位高度（px）
+ */
+private data class DetailListFill(val key: String, val heightPx: Int)
 
 /**
  * 应用主界面：顶部标题栏 + 正在播放卡片 + 标签页 + 搜索框 +
@@ -285,34 +315,63 @@ fun YMusicScreen(
     val listState = rememberLazyListState()                           // 主列表的滚动状态
     var listHeightPx by remember { mutableStateOf(0) }                // 主列表视口高度（px），空列表占位用
     val scope = rememberCoroutineScope()                              // 协程作用域，用于启动滚动动画
-    var scrollToAlbum by remember { mutableStateOf<String?>(null) }  // 从专辑详情返回时需要滚动定位的专辑名
-    var scrollToArtist by remember { mutableStateOf<String?>(null) } // 从歌手详情返回时需要滚动定位的歌手名
+    var scrollToAlbum by remember { mutableStateOf<String?>(null) }  // 从专辑详情返回时需要排到列表第一行的专辑名
+    var scrollToArtist by remember { mutableStateOf<String?>(null) } // 从歌手详情返回时需要排到列表第一行的歌手名
+    // 专辑 / 歌手详情歌曲列表的底部占位：最近一次算出的高度及其所属的详情。
+    var detailListFill by remember { mutableStateOf<DetailListFill?>(null) }
 
     // 点击搜索框以外区域时清除其焦点（隐藏光标、收起软键盘）。
     val focusManager = LocalFocusManager.current
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }         // 根容器坐标，用于换算点击位置
     var searchFieldCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }  // 搜索框坐标
 
+    // 从专辑 / 歌手详情返回：把刚查看的专辑 / 歌手排到列表的第一行（紧贴吸顶块下方），
+    // 没有滚动过程。本效果先于返回后这一帧的布局执行：
+    // 在新列表首次布局之前请求定位，列表一出现就停在目标位置。
     LaunchedEffect(scrollToAlbum) {
         val albumName = scrollToAlbum ?: return@LaunchedEffect
         val index = LIST_HEADER_ITEM_COUNT + albums.indexOfFirst { it.name == albumName }
-        if (index >= LIST_HEADER_ITEM_COUNT) {
-            // 等一帧让专辑列表完成布局后再滚动。
-            withFrameNanos { }
-            listState.animateScrollToItemCentered(index)
-        }
+        if (index >= LIST_HEADER_ITEM_COUNT) listState.requestRowAtListTop(index)
         scrollToAlbum = null
     }
 
     LaunchedEffect(scrollToArtist) {
         val artistName = scrollToArtist ?: return@LaunchedEffect
         val index = LIST_HEADER_ITEM_COUNT + artists.indexOfFirst { it.name == artistName }
-        if (index >= LIST_HEADER_ITEM_COUNT) {
-            // 等一帧让歌手列表完成布局后再滚动。
-            withFrameNanos { }
-            listState.animateScrollToItemCentered(index)
-        }
+        if (index >= LIST_HEADER_ITEM_COUNT) listState.requestRowAtListTop(index)
         scrollToArtist = null
+    }
+
+    // 是否处于专辑 / 歌手详情的歌曲列表（点列表标题可返回上一级列表）。
+    val isSongListDetail = !isSearching && (
+            (selectedTab == "album" && selectedAlbum != null) ||
+                    (selectedTab == "artist" && selectedArtist != null)
+            )
+    // 当前详情的标识；不在详情中时为 null。
+    val detailListKey = when {
+        !isSongListDetail -> null
+        selectedTab == "album" -> "album:${selectedAlbum}"
+        else -> "artist:${selectedArtist}"
+    }
+    // 详情底部占位的高度：取当前详情的记录值；
+    // 刚进入、尚未算出时先占整个视口高度，保证首次布局时内容够一屏。
+    val detailListFillPx = detailListFill
+        ?.takeIf { it.key == detailListKey }
+        ?.heightPx
+        ?: listHeightPx
+
+    // 进入专辑 / 歌手详情歌曲列表：歌曲通常比原列表少很多，若沿用原列表的滚动位置，
+    // 内容不够填满视口时 LazyColumn 会把位置钳回顶部（吸顶的标签页跳回下方、
+    // 重新露出正在播放卡片），观感上是整页跳动。
+    // 这里在切换内容的首次布局之前处理：若吸顶块已钉在顶部（上方卡片已滚出屏幕），
+    // 就请求首次布局停在「吸顶块位于顶部、列表标题紧贴其下」的位置。
+    // 本效果先于这一帧的布局执行，读到的还是上一个列表的滚动位置。
+    LaunchedEffect(detailListKey) {
+        if (detailListKey != null &&
+            listState.firstVisibleItemIndex >= LIST_STICKY_HEADER_INDEX
+        ) {
+            listState.requestScrollToItem(LIST_STICKY_HEADER_INDEX, 0)
+        }
     }
 
     // 正在播放行的背景高亮色（主题色半透明，深色模式下更浓）。
@@ -400,6 +459,34 @@ fun YMusicScreen(
             }
 
             else -> filteredSongs
+        }
+    }
+
+    // 详情歌曲不满一屏时，在列表底部加占位补满一屏：
+    // 吸顶块 + 列表标题 + 歌曲行 + 占位 = 列表视口高度（歌曲行本身够多时占位为 0）。
+    // 这样列表最远只能滚到吸顶块钉在顶部的位置，不会再往下滚出空白。
+    // 歌曲行的高度要到布局之后才能读到，所以等一帧再按实际内容收窄占位。
+    LaunchedEffect(detailListKey, listToShow, listHeightPx, showAlbumArt, showPath) {
+        val key = detailListKey ?: return@LaunchedEffect
+        if (listToShow.isEmpty()) return@LaunchedEffect
+        // 布局前记录吸顶块是否已在顶部：之后占位高度变化时需要保持该位置。
+        val stickyHeaderAtTop = listState.firstVisibleItemIndex >= LIST_STICKY_HEADER_INDEX
+
+        // 等一帧，让详情列表完成布局，才能读到各条目的实际高度。
+        withFrameNanos { }
+        val lastRowIndex = LIST_HEADER_ITEM_COUNT - 1 + listToShow.size
+        val measured = listState.layoutInfo.visibleItemsInfo
+            .filter { it.index in LIST_STICKY_HEADER_INDEX..lastRowIndex }
+        // 吸顶块、列表标题和全部歌曲行都在屏上时才能算出总高度；
+        // 有歌曲行落在屏幕下方，说明内容已经撑满视口，无需占位。
+        val heightPx = if (measured.size == lastRowIndex - LIST_STICKY_HEADER_INDEX + 1) {
+            (listHeightPx - measured.sumOf { it.size }).coerceAtLeast(0)
+        } else {
+            0
+        }
+        detailListFill = DetailListFill(key = key, heightPx = heightPx)
+        if (heightPx > 0 && stickyHeaderAtTop) {
+            listState.requestScrollToItem(LIST_STICKY_HEADER_INDEX, 0)
         }
     }
 
@@ -894,19 +981,15 @@ fun YMusicScreen(
                             .padding(top = 8.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val isBackableDetail = !isSearching && (
-                                (selectedTab == "album" && selectedAlbum != null) ||
-                                        (selectedTab == "artist" && selectedArtist != null)
-                                )
                         Text(
-                            text = if (isBackableDetail) {
+                            text = if (isSongListDetail) {
                                 "← $listTitle (${listToShow.size})"
                             } else {
                                 "$listTitle (${listToShow.size})"
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable(enabled = isBackableDetail) {
+                                .clickable(enabled = isSongListDetail) {
                                     if (selectedTab == "album") {
                                         scrollToAlbum = selectedAlbum
                                         selectedAlbum = null
@@ -1090,6 +1173,19 @@ fun YMusicScreen(
                                                 song
                                             )
                                         }
+                                    )
+                                }
+                            }
+
+                            // 专辑 / 歌手详情：歌曲不满一屏时，在列表底部加占位补满一屏。
+                            if (isSongListDetail && detailListFillPx > 0) {
+                                item(key = "detail-list-fill-placeholder") {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(with(LocalDensity.current) {
+                                                detailListFillPx.toDp()
+                                            })
                                     )
                                 }
                             }
@@ -1547,7 +1643,7 @@ private fun SettingsButton(
                 min = ButtonDefaults.MinHeight * SETTINGS_BUTTON_HEIGHT_FRACTION
             ),
             // 默认上下内边距为 8dp，这里减为 6dp，即 (32dp - 20sp 行高) / 2。
-            contentPadding = PaddingValues(start = 24.dp, top = 6.dp, end = 24.dp, bottom = 6.dp),
+            contentPadding = PaddingValues(start = 12.dp, top = 6.dp, end = 12.dp, bottom = 6.dp),
             content = content
         )
     }
