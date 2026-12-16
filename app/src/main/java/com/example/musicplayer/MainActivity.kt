@@ -1257,6 +1257,7 @@ fun YMusicScreen(
  * 内容（含目录列表）高度超过屏幕的 [SETTINGS_SHEET_MAX_HEIGHT_FRACTION] 时，
  * 超出部分在弹窗内部滚动。
  */
+@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 private fun SettingsSheet(
     language: String,
