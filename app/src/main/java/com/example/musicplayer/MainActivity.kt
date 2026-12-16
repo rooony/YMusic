@@ -1195,54 +1195,36 @@ fun YMusicScreen(
             }
         }
 
-        if (selectedTab == "all" || selectedTab == "favorite" || selectedTab == "queue") {
-            DraggableFloatingButtons(
-                language = language,
-                onLocate = {
-                    currentSong?.let { song ->
-                        val index = LIST_HEADER_ITEM_COUNT +
-                                listToShow.indexOfFirst { it.id == song.id }
-                        if (index >= LIST_HEADER_ITEM_COUNT) {
-                            val isVisible = listState.layoutInfo.visibleItemsInfo
-                                .any { it.index == index }
-                            if (!isVisible) {
-                                scope.launch { listState.animateScrollToItemCentered(index) }
-                            }
+        // 悬浮按钮：歌曲类标签页（全部 / 收藏 / 播放列表）是「定位 + 回到顶部」两个按钮；
+        // 专辑 / 歌手列表里没有正在播放的条目可定位，只保留「回到顶部」一个按钮，
+        // 拖拽、吸附、透明度变化与前者一致。
+        // 这些页面共用同一个调用点，切换时按钮簇停留在用户拖放后的位置。
+        val showLocateButton =
+            selectedTab == "all" || selectedTab == "favorite" || selectedTab == "queue"
+        val showScrollTopButton = showLocateButton ||
+                (selectedTab == "album" && selectedAlbum == null) ||
+                (selectedTab == "artist" && selectedArtist == null)
+        DraggableFloatingButtons(
+            language = language,
+            visible = showScrollTopButton,
+            showLocate = showLocateButton,
+            onLocate = {
+                currentSong?.let { song ->
+                    val index = LIST_HEADER_ITEM_COUNT +
+                            listToShow.indexOfFirst { it.id == song.id }
+                    if (index >= LIST_HEADER_ITEM_COUNT) {
+                        val isVisible = listState.layoutInfo.visibleItemsInfo
+                            .any { it.index == index }
+                        if (!isVisible) {
+                            scope.launch { listState.animateScrollToItemCentered(index) }
                         }
                     }
-                },
-                onScrollTop = {
-                    scope.launch { listState.animateScrollToItem(0) }
                 }
-            )
-        }
-
-        if ((selectedTab == "album" && selectedAlbum == null) ||
-            (selectedTab == "artist" && selectedArtist == null)
-        ) {
-            FloatingActionButton(
-                onClick = {
-                    scope.launch { listState.animateScrollToItem(0) }
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(16.dp)
-                    .size(36.dp)
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.icon_up),
-                    contentDescription = if (language == LanguageManager.LANG_ZH) {
-                        "回到顶部"
-                    } else {
-                        "Scroll to top"
-                    },
-                    colorFilter = ColorFilter.tint(Color.White),
-                    modifier = Modifier.size(36.dp)
-                )
+            },
+            onScrollTop = {
+                scope.launch { listState.animateScrollToItem(0) }
             }
-        }
+        )
 
         // 设置弹窗：遮罩整层淡入淡出，面板自身再叠加从屏幕底部滑入 / 滑出的位移动画。
         AnimatedVisibility(
@@ -1900,30 +1882,47 @@ private fun ProgressSlider(
  *
  * 外层 [BoxWithConstraints] 铺满父容器且不拦截触摸，
  * 只有按钮簇本身接收手势，下层列表点击 / 滚动不受影响。
+ *
+ * [showLocate] 为 false 时只有「回到顶部」一个按钮（专辑 / 歌手列表），
+ * 拖拽、吸附、透明度变化与两个按钮时相同；「定位」按钮显示或隐藏时，
+ * 「回到顶部」按钮保持在原处，变化的高度由上方增减。
+ *
+ * [visible] 为 false 时不显示任何内容，但拖放后的位置会保留，
+ * 按钮再次出现时（如从专辑详情返回）仍停在原处。
+ *
+ * @param language 界面语言，用于按钮的无障碍描述
+ * @param visible 是否显示按钮
+ * @param showLocate 是否显示「定位到正在播放」按钮
+ * @param onLocate 点击「定位到正在播放」按钮
+ * @param onScrollTop 点击「回到顶部」按钮
  */
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 private fun DraggableFloatingButtons(
     language: String,
+    visible: Boolean,
+    showLocate: Boolean,
     onLocate: () -> Unit,
     onScrollTop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // 位置等状态须在 [visible] 判断之前声明：按钮暂时不显示时状态才不会丢失。
+    var clusterSize by remember { mutableStateOf(IntSize.Zero) }
+    // 簇左上角位置；null = 尚未测量，先用默认左下角摆放。
+    var pos by remember { mutableStateOf<Offset?>(null) }
+    // 按钮背景是否完全不透明：默认 / 松手 3 秒后为 50% 透明，
+    // 长按拖动期间不透明，方便看清拖动位置。
+    var opaque by remember { mutableStateOf(false) }
+    var fadeJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+
+    if (!visible) return
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val parentWidthPx = constraints.maxWidth.toFloat()
         val parentHeightPx = constraints.maxHeight.toFloat()
         val edgeMarginPx = with(density) { 16.dp.toPx() }
-
-        var clusterSize by remember { mutableStateOf(IntSize.Zero) }
-        // 簇左上角位置；null = 尚未测量，先用默认左下角摆放。
-        var pos by remember { mutableStateOf<Offset?>(null) }
-        val scope = rememberCoroutineScope()
-
-        // 按钮背景是否完全不透明：默认 / 松手 3 秒后为 50% 透明，
-        // 长按拖动期间不透明，方便看清拖动位置。
-        var opaque by remember { mutableStateOf(false) }
-        var fadeJob by remember { mutableStateOf<Job?>(null) }
 
         // 松手 3 秒后回到 50% 透明。
         fun scheduleFade() {
@@ -1963,12 +1962,19 @@ private fun DraggableFloatingButtons(
                 .align(if (placed) Alignment.TopStart else Alignment.BottomStart)
                 .padding(if (placed) 0.dp else 16.dp)
                 .onSizeChanged { size ->
+                    val current = pos
+                    val previousHeight = clusterSize.height
                     clusterSize = size
-                    if (pos == null) {
-                        pos = Offset(
+                    pos = if (current == null) {
+                        // 首次布局：默认摆在左下角。
+                        Offset(
                             edgeMarginPx,
                             (parentHeightPx - size.height - edgeMarginPx).coerceAtLeast(0f)
                         )
+                    } else {
+                        // 高度变化（「定位」按钮显示或隐藏）时，位置上下平移相同的高度，
+                        // 最下方的「回到顶部」按钮停在原处。
+                        clampPos(Offset(current.x, current.y + previousHeight - size.height))
                     }
                 }
                 .offset {
@@ -2003,22 +2009,24 @@ private fun DraggableFloatingButtons(
             val fabContainerColor = MaterialTheme.colorScheme.primary.copy(
                 alpha = if (opaque) 1f else 0.5f
             )
-            FloatingActionButton(
-                onClick = onLocate,
-                containerColor = fabContainerColor,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.icon_location),
-                    contentDescription = if (language == LanguageManager.LANG_ZH) {
-                        "定位到正在播放"
-                    } else {
-                        "Scroll to playing"
-                    },
-                    colorFilter = ColorFilter.tint(Color.White),
-                    modifier = Modifier.size(36.dp),
-                )
+            if (showLocate) {
+                FloatingActionButton(
+                    onClick = onLocate,
+                    containerColor = fabContainerColor,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.icon_location),
+                        contentDescription = if (language == LanguageManager.LANG_ZH) {
+                            "定位到正在播放"
+                        } else {
+                            "Scroll to playing"
+                        },
+                        colorFilter = ColorFilter.tint(Color.White),
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
             }
             FloatingActionButton(
                 onClick = onScrollTop,
