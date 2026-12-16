@@ -1031,10 +1031,12 @@ fun YMusicScreen(
                                         .fillMaxWidth()
                                         .padding(vertical = 8.dp)
                                         .clickable { selectedPlaylistName = playlist.name },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    // 歌单名按权重占满剩余宽度：名称过长时只在左侧换行，
+                                    // 不会把右侧删除按钮挤没。
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(playlist.name)
+                                    Text(playlist.name, modifier = Modifier.weight(1f))
                                     ActionIconButton(
                                         drawableRes = R.drawable.icon_remove,
                                         contentDescription = if (language == LanguageManager.LANG_ZH) "删除" else "Delete",
@@ -1060,10 +1062,12 @@ fun YMusicScreen(
                                         .fillMaxWidth()
                                         .padding(vertical = 8.dp)
                                         .clickable { selectedAlbum = album.name },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    // 左侧文字按权重占满剩余宽度，右侧歌曲数先按自身内容测量：
+                                    // 专辑名过长时只在左侧内部换行，不会挤压右侧歌曲数。
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(album.name)
                                         Text(album.artist)
                                     }
@@ -1088,10 +1092,11 @@ fun YMusicScreen(
                                         .fillMaxWidth()
                                         .padding(vertical = 8.dp)
                                         .clickable { selectedArtist = artist.name },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    // 同专辑列表：歌手名过长时只在左侧换行，不会挤压右侧歌曲数。
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(artist.name)
+                                    Text(artist.name, modifier = Modifier.weight(1f))
                                     Text("${artist.count} ${if (language == LanguageManager.LANG_ZH) "首" else "tracks"}")
                                 }
                             }
@@ -1153,10 +1158,11 @@ fun YMusicScreen(
                                                 if (selectedTab == "artist") selectedArtist =
                                                     song.artist
                                             },
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        // 同专辑列表：专辑 / 歌手名过长时只在左侧换行，不会挤压右侧「查看」。
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(song.title)
                                             Text(song.artist)
                                         }
