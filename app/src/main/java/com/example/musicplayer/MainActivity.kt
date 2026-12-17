@@ -1656,7 +1656,11 @@ private fun SettingsSheet(
  * 点「确定」通过 [onConfirm] 应用所选颜色，点「取消」或弹窗外部仅关闭。
  *
  * 标题行中间有当前所选颜色的预览色块：与标题文字中线对齐、在弹窗内水平居中，
- * 宽高与设置页「主题色」里的色块一致。
+ * 宽高与设置页「主题色」里的色块一致；色块正下方实时显示所选颜色的十六进制色值
+ * （#AARRGGBB，形如 #FF000000），拖动取色时同步刷新。
+ *
+ * 纵向留白按 24dp 节奏：弹窗自身给标题区 16dp 的 bottom 内边距，色盘上方再补
+ * 8dp，与「色盘 → 按钮」之间默认的 24dp 对称。
  *
  * 色盘圆周方向铺开色相（0°~360°），圆心到边缘为饱和度（圆心白、边缘纯色），明度固定为 1；
  * 初始指示圈位置由当前主题色反推。
@@ -1679,21 +1683,45 @@ private fun ColorWheelDialog(
         onDismissRequest = onDismiss,
         title = {
             // 标题行占满弹窗内容宽度，预览色块才能在弹窗内水平居中。
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Text(if (language == LanguageManager.LANG_ZH) "色盘" else "Color wheel",
-                        fontSize = 18.sp)
-                // 当前所选颜色的预览：与标题文字中线对齐（垂直居中），并在弹窗内水平居中；
-                // 构造与「主题色」里的色块相同（12dp 内边距撑起的 6dp 圆角小方块），宽高一致。
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .background(selectedColor, RoundedCornerShape(6.dp))
-                        .padding(12.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Text(if (language == LanguageManager.LANG_ZH) "色盘" else "Color wheel",
+                            fontSize = 18.sp)
+                    // 当前所选颜色的预览：与标题文字中线对齐（垂直居中），并在弹窗内水平居中；
+                    // 构造与「主题色」里的色块相同（12dp 内边距撑起的 6dp 圆角小方块），宽高一致。
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .background(selectedColor, RoundedCornerShape(6.dp))
+                            .padding(12.dp)
+                    )
+                }
+                // 预览色块正下方显示十六进制色值（#AARRGGBB，形如 #FF000000），拖动取色时实时刷新；
+                // 先转 Long 再掩去符号位，避免 Int 色值为负时按补码打出多余字符。
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                        text = String.format(
+                            Locale.US, "#%08X",
+                            selectedColor.toArgb().toLong() and 0xFFFFFFFFL
+                        ),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         text = {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 弹窗标题区自带 16dp 的 bottom 内边距，再补 8dp 让「色值 → 色盘」
+                    // 与「色盘 → 按钮」的 24dp 留白上下对称。
+                    .padding(top = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Canvas(
                     modifier = Modifier
                         .size(240.dp)
