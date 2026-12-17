@@ -3,7 +3,6 @@ package com.example.musicplayer
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -98,17 +97,21 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Brush.Companion.radialGradient
 import androidx.compose.ui.graphics.Brush.Companion.sweepGradient
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -122,6 +125,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -557,15 +562,43 @@ fun YMusicScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clickable { showAboutDialog = true }
                 ) {
+//                    Image(
+//                        painter = painterResource(R.drawable.icon_king_one),
+//                        contentDescription = null,
+//                        modifier = Modifier.size(28.dp),
+//                    )
                     Image(
                         painter = painterResource(R.drawable.icon_king_one),
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .size(28.dp)
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFFFF0000),
+                                            Color(0xFFFFFF00)
+                                        )
+                                    ),
+                                    blendMode = BlendMode.SrcIn
+                                )
+                            }
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Y³Music",
-                        style = MaterialTheme.typography.headlineSmall
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFFFF0000),
+                                    Color(0xFFFFFF00)
+                                )
+                            ),
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Bold
+                        )
                     )
                 }
                 Row {
@@ -595,7 +628,9 @@ fun YMusicScreen(
                     ActionIconButton(
                         drawableRes = R.drawable.icon_settings,
                         contentDescription = if (language == LanguageManager.LANG_ZH) "设置" else "Settings",
-                        onClick = { settingsSheetVisible.targetState = !settingsSheetVisible.targetState },
+                        onClick = {
+                            settingsSheetVisible.targetState = !settingsSheetVisible.targetState
+                        },
                         iconSize = 24.dp,
                         iconTint = if (isDark) Color.White else Color.Black,
                         containerColor = Color.Transparent
@@ -614,21 +649,32 @@ fun YMusicScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Y³Music by R_Y\r\n\r\nPower by Android & Github & AI coding",
+                                text = "Y³Music by R_Y\r\n\r\n\r\nPower by Android & Github & AI coding",
                                 modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+//                                style = TextStyle(
+//                                    brush = Brush.linearGradient(
+//                                        listOf(
+//                                            Color(0xFFFF0000),
+//                                            Color(0xFFFFFF00)
+//                                        )
+//                                    ),
+//                                    fontStyle = FontStyle.Italic
+//                                )
                             )
                         }
                     },
                     confirmButton = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            TextButton(onClick = { showAboutDialog = false }) {
-                                Text(if (language == LanguageManager.LANG_ZH) "确定" else "OK")
-                            }
+//                        Row(
+//                            modifier = Modifier.fillMaxWidth(),
+//                            horizontalArrangement = Arrangement.Center
+//                        ) {
+                        TextButton(onClick = { showAboutDialog = false }) {
+                            Text(
+                                if (language == LanguageManager.LANG_ZH) "确定" else "OK",
+                            )
                         }
+//                        }
                     }
                 )
             }
@@ -1482,10 +1528,10 @@ private fun SettingsSheet(
             ) {
                 listOf(
                     0xFFEF4444.toInt(),
-                    0xFF4F46E5.toInt(),
-                    0xFF06B6D4.toInt(),
+                    0xFFF59E0B.toInt(),
                     0xFF10B981.toInt(),
-                    0xFFF59E0B.toInt()
+                    0xFF06B6D4.toInt(),
+                    0xFF4F46E5.toInt()
                 ).forEach { color ->
                     Box(
                         modifier = Modifier
@@ -1501,11 +1547,8 @@ private fun SettingsSheet(
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    Color(0xFFEF4444),
-                                    Color(0xFFF59E0B),
-                                    Color(0xFF10B981),
-                                    Color(0xFF06B6D4),
-                                    Color(0xFF4F46E5)
+                                    Color(0xFFFF0000),
+                                    Color(0xFFFFFF00)
                                 )
                             ),
                             RoundedCornerShape(6.dp)
@@ -1639,7 +1682,7 @@ private fun SettingsSheet(
                                     drawableRes = R.drawable.icon_add,
                                     contentDescription = if (language == LanguageManager.LANG_ZH) "添加" else "Add",
                                     onClick = { onRemoveExcludedFolder(folder) },
-                                    buttonSize =28.dp,
+                                    buttonSize = 28.dp,
                                     iconSize = 14.dp
                                 )
                             }
@@ -1688,8 +1731,10 @@ private fun ColorWheelDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    Text(if (language == LanguageManager.LANG_ZH) "色盘" else "Color wheel",
-                            fontSize = 18.sp)
+                    Text(
+                        if (language == LanguageManager.LANG_ZH) "色盘" else "Color wheel",
+                        fontSize = 18.sp
+                    )
                     // 当前所选颜色的预览：与标题文字中线对齐（垂直居中），并在弹窗内水平居中；
                     // 构造与「主题色」里的色块相同（12dp 内边距撑起的 6dp 圆角小方块），宽高一致。
                     Box(
@@ -1703,13 +1748,13 @@ private fun ColorWheelDialog(
                 // 先转 Long 再掩去符号位，避免 Int 色值为负时按补码打出多余字符。
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                        text = String.format(
-                            Locale.US, "#%08X",
-                            selectedColor.toArgb().toLong() and 0xFFFFFFFFL
-                        ),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = String.format(
+                        Locale.US, "#%08X",
+                        selectedColor.toArgb().toLong() and 0xFFFFFFFFL
+                    ),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
@@ -1728,6 +1773,7 @@ private fun ColorWheelDialog(
                         .pointerInput(Unit) {
                             val wheelCenter = Offset(size.width / 2f, size.height / 2f)
                             val wheelRadius = size.width / 2f
+
                             // 在色盘上取色：由触摸点换算并更新色相 / 饱和度。
                             fun pickColorAt(position: Offset) {
                                 colorWheelHueSaturationAt(position, wheelCenter, wheelRadius).let {
