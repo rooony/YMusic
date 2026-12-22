@@ -131,6 +131,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -863,13 +864,17 @@ fun YMusicScreen(
                                     text = currentSong?.title
                                         ?: if (language == LanguageManager.LANG_ZH) "未播放" else "Not playing",
                                     color = if (isDark) Color.White else Color.Black,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = currentSong?.artist
                                         ?: if (language == LanguageManager.LANG_ZH) "请选择一首歌" else "Select a song",
                                     color = if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555),
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (currentSong != null && showPlayingAnimation) {
