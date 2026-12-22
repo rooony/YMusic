@@ -22,6 +22,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -93,6 +94,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -143,6 +145,7 @@ import com.example.musicplayer.service.MusicService
 import com.example.musicplayer.ui.MusicViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -175,6 +178,21 @@ private const val SETTINGS_BUTTON_HEIGHT_FRACTION = 0.8f
 
 /** 设置弹窗遮罩淡入淡出、面板滑入滑出的动画时长（毫秒）。 */
 private const val SETTINGS_SHEET_ANIM_DURATION_MS = 250
+
+/** 列表滚动条宽度。 */
+private val LIST_SCROLLBAR_WIDTH = 3.dp
+
+/** 列表滚动条淡入时长（毫秒）。 */
+private const val LIST_SCROLLBAR_FADE_IN_MS = 120
+
+/** 列表滚动条淡出时长（毫秒）。 */
+private const val LIST_SCROLLBAR_FADE_OUT_MS = 350
+
+/** 滚动停止后滚动条保持显示、延迟淡出的时间（毫秒）。 */
+private const val LIST_SCROLLBAR_FADE_DELAY_MS = 700L
+
+/** 列表很长时滑块的最小高度占视口高度的比例，避免滑块细到看不见。 */
+private const val LIST_SCROLLBAR_MIN_THUMB_FRACTION = 0.08f
 
 /**
  * 四个主标签页的固定顺序（全部 → 收藏 → 专辑 → 歌手），
@@ -226,6 +244,68 @@ private fun EmptyListPlaceholder(text: String, listHeightPx: Int) {
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * 列表右侧滚动条：滚动（拖动、惯性滑动、动画滚动）时淡入显示，
+ * 停止滚动后延迟淡出，默认不在静止状态下常驻。
+ *
+ * 滑块长度按可见条目与总条目数估算，滑块位置按当前滚动偏移估算；
+ * 列表内容不足一屏（无法滚动）时不绘制。
+ * 布局信息直接在绘制阶段读取，滚动时只重绘滚动条，不触发整页重组。
+ */
+@Composable
+private fun ListScrollbar(
+    listState: LazyListState,
+    modifier: Modifier = Modifier
+) {
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collectLatest { scrolling ->
+                if (scrolling) {
+                    alpha.animateTo(1f, tween(LIST_SCROLLBAR_FADE_IN_MS))
+                } else {
+                    delay(LIST_SCROLLBAR_FADE_DELAY_MS)
+                    alpha.animateTo(0f, tween(LIST_SCROLLBAR_FADE_OUT_MS))
+                }
+            }
+    }
+
+    val thumbColor = MaterialTheme.colorScheme.primary
+    Canvas(
+        modifier = modifier.graphicsLayer { this.alpha = alpha.value }
+    ) {
+        val layoutInfo = listState.layoutInfo
+        val visibleItems = layoutInfo.visibleItemsInfo
+        val totalItems = layoutInfo.totalItemsCount
+        if (totalItems == 0 || visibleItems.isEmpty()) return@Canvas
+
+        val viewportSize =
+            (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).toFloat()
+        if (viewportSize <= 0f) return@Canvas
+
+        val averageItemSize = visibleItems.sumOf { it.size }.toFloat() / visibleItems.size
+        val estimatedContentSize = averageItemSize * totalItems
+        // 内容不足一屏：没有可滚动空间，不显示滚动条。
+        if (estimatedContentSize <= viewportSize) return@Canvas
+
+        val thumbHeight = size.height * (viewportSize / estimatedContentSize)
+            .coerceIn(LIST_SCROLLBAR_MIN_THUMB_FRACTION, 1f)
+        val maxScroll = estimatedContentSize - viewportSize
+        val scrollOffset =
+            listState.firstVisibleItemIndex * averageItemSize +
+                    listState.firstVisibleItemScrollOffset - layoutInfo.viewportStartOffset
+        val progress = (scrollOffset / maxScroll).coerceIn(0f, 1f)
+        val thumbTop = (size.height - thumbHeight) * progress
+
+        drawRoundRect(
+            color = thumbColor,
+            topLeft = Offset(0f, thumbTop),
+            size = Size(size.width, thumbHeight),
+            cornerRadius = CornerRadius(size.width / 2f, size.width / 2f)
+        )
     }
 }
 
@@ -327,6 +407,7 @@ fun YMusicScreen(
 
     val listState = rememberLazyListState()                           // 主列表的滚动状态
     var listHeightPx by remember { mutableStateOf(0) }                // 主列表视口高度（px），空列表占位用
+    var listTopPx by remember { mutableStateOf(0) }                   // 主列表视口顶部位置（px），滚动条定位用
     val scope = rememberCoroutineScope()                              // 协程作用域，用于启动滚动动画
     var scrollToAlbum by remember { mutableStateOf<String?>(null) }  // 从专辑详情返回时需要排到列表第一行的专辑名
     var scrollToArtist by remember { mutableStateOf<String?>(null) } // 从歌手详情返回时需要排到列表第一行的歌手名
@@ -718,6 +799,7 @@ fun YMusicScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .onSizeChanged { listHeightPx = it.height }
+                    .onGloballyPositioned { listTopPx = it.positionInRoot().y.roundToInt() }
                     .pointerInput(Unit) {
                         // 左右滑动列表切换主标签页：累计水平位移超过阈值（缓慢长滑）
                         // 或松手速度够快（甩动）都算切换；垂直滚动不受影响。
@@ -1253,6 +1335,24 @@ fun YMusicScreen(
                     }
                 }
             }
+        }
+
+        // 全部 / 收藏 / 专辑 / 歌手四个列表右侧显示滚动条；滚动时出现，停止后淡出。
+        // 叠在根容器上，竖直位置对齐 LazyColumn 的可视区域（不随列表内容滚动）。
+        val showListScrollbar =
+            selectedTab == "all" || selectedTab == "favorite" ||
+                    selectedTab == "album" || selectedTab == "artist"
+        if (showListScrollbar) {
+            val density = LocalDensity.current
+            ListScrollbar(
+                listState = listState,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 16.dp)
+                    .offset { IntOffset(0, listTopPx) }
+                    .height(with(density) { listHeightPx.toDp() })
+                    .width(LIST_SCROLLBAR_WIDTH)
+            )
         }
 
         // 悬浮按钮：歌曲类标签页（全部 / 收藏 / 播放列表）是「定位 + 回到顶部」两个按钮；
