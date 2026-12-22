@@ -881,7 +881,7 @@ fun YMusicScreen(
                                 // 点击动画本身在 GIF 与帧动画之间切换。
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(42.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
                                             onSetPlayingAnimationMode(
