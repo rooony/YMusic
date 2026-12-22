@@ -593,7 +593,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 AlbumInfo(
                     name = albumName,
                     artist = songsInAlbum.firstOrNull()?.artist ?: "Unknown Artist",
-                    count = songsInAlbum.size
+                    count = songsInAlbum.size,
+                    coverSong = songsInAlbum.first()
                 )
             }.sortedWith { a, b -> collator.compare(a.name, b.name) }
             val artistMap = list.groupBy { it.artist }

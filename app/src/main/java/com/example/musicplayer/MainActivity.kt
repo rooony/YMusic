@@ -873,16 +873,29 @@ fun YMusicScreen(
                                 )
                             }
                             if (currentSong != null && showPlayingAnimation) {
-                                if (playingAnimationMode == "gif") {
-                                    PlayingGifAnimation(
-                                        isPlaying = isPlaying,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                } else {
-                                    PlayingFrameAnimation(
-                                        isPlaying = isPlaying,
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                                // 点击动画本身在 GIF 与帧动画之间切换。
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            onSetPlayingAnimationMode(
+                                                if (playingAnimationMode == "gif") "frame" else "gif"
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (playingAnimationMode == "gif") {
+                                        PlayingGifAnimation(
+                                            isPlaying = isPlaying,
+                                            modifier = Modifier.size(42.dp)
+                                        )
+                                    } else {
+                                        PlayingFrameAnimation(
+                                            isPlaying = isPlaying,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1190,14 +1203,27 @@ fun YMusicScreen(
                                         .fillMaxWidth()
                                         .padding(vertical = 8.dp)
                                         .clickable { selectedAlbum = album.name },
-                                    // 左侧文字按权重占满剩余宽度，右侧歌曲数先按自身内容测量：
+                                    // 左侧内容按权重占满剩余宽度，右侧歌曲数先按自身内容测量：
                                     // 专辑名过长时只在左侧内部换行，不会挤压右侧歌曲数。
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(album.name)
-                                        Text(album.artist)
+                                    // 专辑封面与歌曲列表一致：受设置中的「专辑图片」开关控制，
+                                    // 显示时以 48dp 圆角封面 + 10dp 间距排在标题左侧。
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (showAlbumArt) {
+                                            SongAlbumArt(song = album.coverSong, size = 48.dp)
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                        }
+                                        Column {
+                                            Text(album.name, fontWeight = FontWeight.Bold)
+                                            Text(album.artist)
+                                        }
                                     }
                                     Text("${album.count} ${if (language == LanguageManager.LANG_ZH) "首" else "songs"}")
                                 }
