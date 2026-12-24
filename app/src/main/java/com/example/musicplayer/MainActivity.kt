@@ -2396,7 +2396,7 @@ private fun DraggableFloatingButtons(
 ) {
     // 位置等状态须在 [visible] 判断之前声明：按钮暂时不显示时状态才不会丢失。
     var clusterSize by remember { mutableStateOf(IntSize.Zero) }
-    // 簇左上角位置；null = 尚未测量，先用默认左下角摆放。
+    // 簇左上角位置；null = 尚未测量，先用默认右下角摆放。
     var pos by remember { mutableStateOf<Offset?>(null) }
     // 按钮背景是否完全不透明：默认 / 松手 3 秒后为 50% 透明，
     // 长按拖动期间不透明，方便看清拖动位置。
@@ -2411,6 +2411,8 @@ private fun DraggableFloatingButtons(
         val parentWidthPx = constraints.maxWidth.toFloat()
         val parentHeightPx = constraints.maxHeight.toFloat()
         val edgeMarginPx = with(density) { 16.dp.toPx() }
+        // 默认停在右下角时距屏幕底部的距离（px）。
+        val bottomMarginPx = 20f
 
         // 松手 3 秒后回到 50% 透明。
         fun scheduleFade() {
@@ -2450,19 +2452,30 @@ private fun DraggableFloatingButtons(
         Column(
             horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
             modifier = Modifier
-                // 未初始化时按默认左下角摆放，初始化后切换为手动定位。
-                .align(if (placed) Alignment.TopStart else Alignment.BottomStart)
-                .padding(if (placed) 0.dp else 16.dp)
+                // 未初始化时按默认右下角摆放，初始化后切换为手动定位。
+                .align(if (placed) Alignment.TopStart else Alignment.BottomEnd)
+                .padding(
+                    if (placed) {
+                        PaddingValues(0.dp)
+                    } else {
+                        PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 16.dp,
+                            bottom = with(density) { bottomMarginPx.toDp() }
+                        )
+                    }
+                )
                 .onSizeChanged { size ->
                     val current = pos
                     val previousWidth = clusterSize.width
                     val previousHeight = clusterSize.height
                     clusterSize = size
                     pos = if (current == null) {
-                        // 首次布局：默认摆在左下角。
+                        // 首次布局：默认摆在右下角，距底部 20px。
                         Offset(
-                            edgeMarginPx,
-                            (parentHeightPx - size.height - edgeMarginPx).coerceAtLeast(0f)
+                            (parentWidthPx - size.width - edgeMarginPx).coerceAtLeast(0f),
+                            (parentHeightPx - size.height - bottomMarginPx).coerceAtLeast(0f)
                         )
                     } else {
                         // 高度变化（迷你播放器 / 「定位」按钮显示或隐藏）时，位置上下平移相同的高度，
@@ -2589,7 +2602,7 @@ private fun DraggableFloatingButtons(
                             "Scroll to playing"
                         },
                         colorFilter = ColorFilter.tint(Color.White),
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(36.dp)
                     )
                 }
             }
