@@ -60,6 +60,14 @@ class SettingsManager(context: Context) {
     /** 读取是否显示正在播放动画；默认显示。 */
     fun getShowPlayingAnimation(): Boolean = prefs.getBoolean("show_playing_animation", true)
 
+    /** 保存是否显示悬浮窗歌曲名称及播放控制按钮。 */
+    fun saveShowFloatingPlayer(value: Boolean) {
+        prefs.edit().putBoolean("show_floating_player", value).apply()
+    }
+
+    /** 读取是否显示悬浮窗歌曲名称及播放控制按钮；默认显示。 */
+    fun getShowFloatingPlayer(): Boolean = prefs.getBoolean("show_floating_player", true)
+
     /** 保存主题色（ARGB 整型）。 */
     fun saveThemeColor(color: Int) {
         prefs.edit().putInt("theme_color", color).apply()

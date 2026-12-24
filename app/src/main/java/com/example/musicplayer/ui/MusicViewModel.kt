@@ -197,6 +197,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /** 是否显示正在播放动画（对外只读）。 */
     val showPlayingAnimation: StateFlow<Boolean> = _showPlayingAnimation.asStateFlow()
 
+    /** 是否显示悬浮窗歌曲名称及播放控制按钮。 */
+    private val _showFloatingPlayer = MutableStateFlow(settingsManager.getShowFloatingPlayer())
+    /** 是否显示悬浮窗歌曲名称及播放控制按钮（对外只读）。 */
+    val showFloatingPlayer: StateFlow<Boolean> = _showFloatingPlayer.asStateFlow()
+
     /** 主题色（ARGB）。 */
     private val _themeColor = MutableStateFlow(settingsManager.getThemeColor())
     /** 主题色（对外只读）。 */
@@ -323,6 +328,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowPlayingAnimation(value: Boolean) {
         _showPlayingAnimation.value = value
         settingsManager.saveShowPlayingAnimation(value)
+    }
+
+    /** 设置是否显示悬浮窗歌曲名称及播放控制按钮并持久化。 */
+    fun setShowFloatingPlayer(value: Boolean) {
+        _showFloatingPlayer.value = value
+        settingsManager.saveShowFloatingPlayer(value)
     }
 
     /** 设置播放模式并持久化。 */

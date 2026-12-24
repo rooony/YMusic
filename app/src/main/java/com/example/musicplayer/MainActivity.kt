@@ -34,6 +34,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -66,6 +67,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -87,6 +89,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -99,6 +102,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -170,6 +174,12 @@ private const val LIST_HEADER_ITEM_COUNT = 4
  * 「吸顶块位于列表顶部」的滚动位置以它表示，进入专辑 / 歌手详情时用来到位。
  */
 private const val LIST_STICKY_HEADER_INDEX = 2
+
+/** 主 LazyColumn 中媒体播放控制卡片（进度条 + 播放控制）的下标。 */
+private const val LIST_MEDIA_CONTROL_INDEX = 1
+
+/** 悬浮窗歌曲名称的最大宽度占屏幕宽度的比例。 */
+private const val FLOATING_TITLE_MAX_WIDTH_FRACTION = 0.3f
 
 /** 设置弹窗高度上限占屏幕高度的比例：上方留出的遮罩区域用于点击关闭弹窗。 */
 private const val SETTINGS_SHEET_MAX_HEIGHT_FRACTION = 0.5f
@@ -350,6 +360,7 @@ fun YMusicScreen(
     showPath: Boolean,
     playingAnimationMode: String,
     showPlayingAnimation: Boolean,
+    showFloatingPlayer: Boolean,
     isScanning: Boolean,
     isLoading: Boolean,
     themeColor: Int,
@@ -362,6 +373,7 @@ fun YMusicScreen(
     onSetShowPath: (Boolean) -> Unit,
     onSetPlayingAnimationMode: (String) -> Unit,
     onSetShowPlayingAnimation: (Boolean) -> Unit,
+    onSetShowFloatingPlayer: (Boolean) -> Unit,
     onSearchChange: (String) -> Unit,
     onScanClick: () -> Unit,
     onAddExcludedFolder: (String) -> Unit,
@@ -1395,10 +1407,35 @@ fun YMusicScreen(
         val showScrollTopButton = showLocateButton ||
                 (selectedTab == "album" && selectedAlbum == null) ||
                 (selectedTab == "artist" && selectedArtist == null)
+        // 媒体播放控制卡片（进度条 + 播放控制）是否仍在列表视口内可见。
+        val mediaControlCardVisible by remember {
+            derivedStateOf {
+                val info = listState.layoutInfo
+                // 首次布局前没有可见项信息，先按卡片可见处理，避免启动时悬浮播放器闪现。
+                if (info.visibleItemsInfo.isEmpty()) return@derivedStateOf true
+                info.visibleItemsInfo.any { item ->
+                    item.index == LIST_MEDIA_CONTROL_INDEX &&
+                            item.offset + item.size > info.viewportStartOffset &&
+                            item.offset < info.viewportEndOffset
+                }
+            }
+        }
+        // 控制卡片上滑出屏幕后，在悬浮按钮簇中显示歌曲名称与播放控制按钮
+        // （可在设置中关闭）。
+        val floatingPlayerVisible = showFloatingPlayer &&
+                !mediaControlCardVisible && currentSong != null
         DraggableFloatingButtons(
             language = language,
-            visible = showScrollTopButton,
+            // 详情页没有定位 / 回到顶部按钮，但控制卡片滚出后仍需显示悬浮迷你播放器。
+            visible = showScrollTopButton || floatingPlayerVisible,
             showLocate = showLocateButton,
+            showScrollTop = showScrollTopButton,
+            showFloatingPlayer = floatingPlayerVisible,
+            songTitle = currentSong?.title.orEmpty(),
+            isPlaying = isPlaying,
+            onPrevious = onPreviousClick,
+            onPlayPause = onPlayPauseClick,
+            onNext = onNextClick,
             onLocate = {
                 currentSong?.let { song ->
                     val index = LIST_HEADER_ITEM_COUNT +
@@ -1445,6 +1482,7 @@ fun YMusicScreen(
                     showPath = showPath,
                     playingAnimationMode = playingAnimationMode,
                     showPlayingAnimation = showPlayingAnimation,
+                    showFloatingPlayer = showFloatingPlayer,
                     musicFolders = musicFolders,
                     excludedFolders = excludedFolders,
                     musicFoldersExpanded = musicFoldersExpanded,
@@ -1454,6 +1492,7 @@ fun YMusicScreen(
                     onSetShowPath = onSetShowPath,
                     onSetPlayingAnimationMode = onSetPlayingAnimationMode,
                     onSetShowPlayingAnimation = onSetShowPlayingAnimation,
+                    onSetShowFloatingPlayer = onSetShowFloatingPlayer,
                     onSetThemeColor = onSetThemeColor,
                     onLanguageChange = onLanguageChange,
                     onToggleMusicFolders = { musicFoldersExpanded = !musicFoldersExpanded },
@@ -1541,6 +1580,7 @@ private fun SettingsSheet(
     showPath: Boolean,
     playingAnimationMode: String,
     showPlayingAnimation: Boolean,
+    showFloatingPlayer: Boolean,
     themeColor: Int,
     musicFolders: List<String>,
     excludedFolders: List<String>,
@@ -1551,6 +1591,7 @@ private fun SettingsSheet(
     onSetShowPath: (Boolean) -> Unit,
     onSetPlayingAnimationMode: (String) -> Unit,
     onSetShowPlayingAnimation: (Boolean) -> Unit,
+    onSetShowFloatingPlayer: (Boolean) -> Unit,
     onSetThemeColor: (Int) -> Unit,
     onLanguageChange: (String) -> Unit,
     onToggleMusicFolders: () -> Unit,
@@ -1647,6 +1688,32 @@ private fun SettingsSheet(
                         if (language == LanguageManager.LANG_ZH) "隐藏动画" else "Hide animation"
                     } else {
                         if (language == LanguageManager.LANG_ZH) "显示动画" else "Show animation"
+                    },
+                    color = if (isDark) Color.White else Color.White,
+                )
+            }
+
+            Text(
+                if (language == LanguageManager.LANG_ZH) {
+                    "悬浮窗播放控制"
+                } else {
+                    "Floating player controls"
+                }
+            )
+            SettingsButton(onClick = { onSetShowFloatingPlayer(!showFloatingPlayer) }) {
+                Text(
+                    if (showFloatingPlayer) {
+                        if (language == LanguageManager.LANG_ZH) {
+                            "隐藏悬浮窗歌曲及播放控制"
+                        } else {
+                            "Hide floating song & controls"
+                        }
+                    } else {
+                        if (language == LanguageManager.LANG_ZH) {
+                            "显示悬浮窗歌曲及播放控制"
+                        } else {
+                            "Show floating song & controls"
+                        }
                     },
                     color = if (isDark) Color.White else Color.White,
                 )
@@ -2291,18 +2358,38 @@ private fun ProgressSlider(
  * [visible] 为 false 时不显示任何内容，但拖放后的位置会保留，
  * 按钮再次出现时（如从专辑详情返回）仍停在原处。
  *
+ * [showFloatingPlayer] 为 true 时在按钮簇顶部显示悬浮迷你播放器：
+ * 当前歌曲名称（不显示封面，最宽占屏幕 30%，超出部分跑马灯滚动）
+ * 以及上一首 / 播放暂停 / 下一首按钮。媒体播放控制卡片上滑到不可见时
+ * 由调用方打开，卡片重新可见时关闭。
+ *
  * @param language 界面语言，用于按钮的无障碍描述
  * @param visible 是否显示按钮
  * @param showLocate 是否显示「定位到正在播放」按钮
+ * @param showScrollTop 是否显示「回到顶部」按钮
+ * @param showFloatingPlayer 是否显示歌曲名称与播放控制按钮
+ * @param songTitle 当前播放歌曲名称
+ * @param isPlaying 当前是否正在播放
+ * @param onPrevious 点击「上一首」按钮
+ * @param onPlayPause 点击「播放 / 暂停」按钮
+ * @param onNext 点击「下一首」按钮
  * @param onLocate 点击「定位到正在播放」按钮
  * @param onScrollTop 点击「回到顶部」按钮
  */
+@OptIn(ExperimentalFoundationApi::class)
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 private fun DraggableFloatingButtons(
     language: String,
     visible: Boolean,
     showLocate: Boolean,
+    showScrollTop: Boolean,
+    showFloatingPlayer: Boolean,
+    songTitle: String,
+    isPlaying: Boolean,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
     onLocate: () -> Unit,
     onScrollTop: () -> Unit,
     modifier: Modifier = Modifier
@@ -2357,13 +2444,18 @@ private fun DraggableFloatingButtons(
         }
 
         val placed = pos != null
+        // 簇吸附在右边缘时，内容（迷你播放器 / 定位按钮）右对齐，避免按钮离开屏幕右缘。
+        val alignEnd = pos != null &&
+                pos!!.x + clusterSize.width / 2f > parentWidthPx / 2f
         Column(
+            horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
             modifier = Modifier
                 // 未初始化时按默认左下角摆放，初始化后切换为手动定位。
                 .align(if (placed) Alignment.TopStart else Alignment.BottomStart)
                 .padding(if (placed) 0.dp else 16.dp)
                 .onSizeChanged { size ->
                     val current = pos
+                    val previousWidth = clusterSize.width
                     val previousHeight = clusterSize.height
                     clusterSize = size
                     pos = if (current == null) {
@@ -2373,9 +2465,17 @@ private fun DraggableFloatingButtons(
                             (parentHeightPx - size.height - edgeMarginPx).coerceAtLeast(0f)
                         )
                     } else {
-                        // 高度变化（「定位」按钮显示或隐藏）时，位置上下平移相同的高度，
-                        // 最下方的「回到顶部」按钮停在原处。
-                        clampPos(Offset(current.x, current.y + previousHeight - size.height))
+                        // 高度变化（迷你播放器 / 「定位」按钮显示或隐藏）时，位置上下平移相同的高度，
+                        // 最下方的「回到顶部」按钮停在原处；宽度变化时靠右吸附的簇保持右边缘不动。
+                        val alignRight = previousWidth > 0 &&
+                                current.x + previousWidth / 2f >= parentWidthPx / 2f
+                        val dx = if (alignRight) (previousWidth - size.width).toFloat() else 0f
+                        clampPos(
+                            Offset(
+                                current.x + dx,
+                                current.y + previousHeight - size.height
+                            )
+                        )
                     }
                 }
                 .offset {
@@ -2410,6 +2510,70 @@ private fun DraggableFloatingButtons(
             val fabContainerColor = MaterialTheme.colorScheme.primary.copy(
                 alpha = if (opaque) 1f else 0.5f
             )
+            if (showFloatingPlayer) {
+                // 悬浮迷你播放器：歌曲名称（最宽占屏幕 30%，超出时跑马灯滚动）+ 播放控制，不显示封面。
+                val maxTitleWidth = with(density) {
+                    (parentWidthPx * FLOATING_TITLE_MAX_WIDTH_FRACTION).toDp()
+                }
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .background(fabContainerColor, RoundedCornerShape(18.dp))
+                        .padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = songTitle,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier
+                            .widthIn(max = maxTitleWidth)
+                            .clipToBounds()
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1000,
+                                velocity = 40.dp
+                            )
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    MiniControlButton(
+                        drawableRes = R.drawable.icon_pre_normal,
+                        contentDescription = if (language == LanguageManager.LANG_ZH) {
+                            "上一首"
+                        } else {
+                            "Previous"
+                        },
+                        onClick = onPrevious
+                    )
+                    MiniControlButton(
+                        drawableRes = if (isPlaying) {
+                            R.drawable.icon_pause_normal
+                        } else {
+                            R.drawable.icon_play_normal
+                        },
+                        contentDescription = if (language == LanguageManager.LANG_ZH) {
+                            if (isPlaying) "暂停" else "播放"
+                        } else {
+                            if (isPlaying) "Pause" else "Play"
+                        },
+                        onClick = onPlayPause,
+                        iconSize = 22.dp
+                    )
+                    MiniControlButton(
+                        drawableRes = R.drawable.icon_next_normal,
+                        contentDescription = if (language == LanguageManager.LANG_ZH) {
+                            "下一首"
+                        } else {
+                            "Next"
+                        },
+                        onClick = onNext
+                    )
+                }
+            }
             if (showLocate) {
                 FloatingActionButton(
                     onClick = onLocate,
@@ -2429,24 +2593,52 @@ private fun DraggableFloatingButtons(
                     )
                 }
             }
-            FloatingActionButton(
-                onClick = onScrollTop,
-                containerColor = fabContainerColor,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.icon_up),
-                    contentDescription = if (language == LanguageManager.LANG_ZH) {
-                        "回到顶部"
-                    } else {
-                        "Scroll to top"
-                    },
-                    colorFilter = ColorFilter.tint(Color.White),
+            if (showScrollTop) {
+                FloatingActionButton(
+                    onClick = onScrollTop,
+                    containerColor = fabContainerColor,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(36.dp)
-                )
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.icon_up),
+                        contentDescription = if (language == LanguageManager.LANG_ZH) {
+                            "回到顶部"
+                        } else {
+                            "Scroll to top"
+                        },
+                        colorFilter = ColorFilter.tint(Color.White),
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
             }
         }
+    }
+}
+
+/** 悬浮迷你播放器里的小图标按钮（透明圆形点击区，白色图标）。 */
+@Composable
+private fun MiniControlButton(
+    drawableRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    buttonSize: Dp = 32.dp,
+    iconSize: Dp = 20.dp
+) {
+    Box(
+        modifier = modifier
+            .size(buttonSize)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(drawableRes),
+            contentDescription = contentDescription,
+            colorFilter = ColorFilter.tint(Color.White),
+            modifier = Modifier.size(iconSize)
+        )
     }
 }
 
@@ -2797,6 +2989,7 @@ class MainActivity : ComponentActivity() {
             val showPath by viewModel.showPath.collectAsStateWithLifecycle()
             val playingAnimationMode by viewModel.playingAnimationMode.collectAsStateWithLifecycle()
             val showPlayingAnimation by viewModel.showPlayingAnimation.collectAsStateWithLifecycle()
+            val showFloatingPlayer by viewModel.showFloatingPlayer.collectAsStateWithLifecycle()
             val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
             val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
             val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -2855,6 +3048,7 @@ class MainActivity : ComponentActivity() {
                         showPath = showPath,
                         playingAnimationMode = playingAnimationMode,
                         showPlayingAnimation = showPlayingAnimation,
+                        showFloatingPlayer = showFloatingPlayer,
                         isScanning = isScanning,
                         isLoading = loadingVisible,
                         themeColor = themeColor,
@@ -2870,6 +3064,7 @@ class MainActivity : ComponentActivity() {
                         onSetShowPath = { viewModel.setShowPath(it) },
                         onSetPlayingAnimationMode = { viewModel.setPlayingAnimationMode(it) },
                         onSetShowPlayingAnimation = { viewModel.setShowPlayingAnimation(it) },
+                        onSetShowFloatingPlayer = { viewModel.setShowFloatingPlayer(it) },
                         onSearchChange = { viewModel.setSearchText(it) },
                         onScanClick = {
                             if (hasAudioPermission()) {
